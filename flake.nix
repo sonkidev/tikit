@@ -2,12 +2,13 @@
   description = "Developer shell for better Tikit developing.";
 
   inputs = {
-    pkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
   };
 
-  outputs = { self, pkgs }:
+  outputs = { self, nixpkgs }:
     let
       system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
     in {
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
@@ -16,11 +17,7 @@
           cacert
         ];
 
-        SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
-
-        shellHook = ''
-          export SSL_CERT_FILE=$SSL_CERT_FILE   
-        '';
-      }; 
+        # SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-certificates.crt";
+      };
     };
 }
