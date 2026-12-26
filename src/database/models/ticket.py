@@ -1,9 +1,12 @@
 from datetime import UTC, datetime
+from random import choice, randrange
 from typing import Literal, Self
 
 from beanie import Document, PydanticObjectId
 from beanie.odm.queries.update import UpdateResponse
 from pydantic import BaseModel, Field, validate_call
+from pymongo import IndexModel
+from pymongo.errors import DuplicateKeyError
 
 
 class Message(BaseModel):
@@ -17,7 +20,19 @@ class Message(BaseModel):
 TicketStatus = Literal["Opened", "Reviewing", "Closed"]
 
 
+ACTIVE_STATUSES = ["Opened", "Reviewing"]
+
+
+class NoTicketNumbersAvailable(Exception):
+    pass
+
+
+def random_short_id() -> str:
+    return f"{randrange(10000):04d}"
+
+
 class Ticket(Document):
+    short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9]{4}$")
     author_id: int
     moderator_id: int | None = None
     status: TicketStatus = "Opened"
@@ -26,7 +41,36 @@ class Ticket(Document):
 
     class Settings:
         validate_on_save = True
-        indexes = ["author_id"]
+        indexes = [
+            "author_id",
+            IndexModel(
+                [("short_id", 1)],
+                unique=True,
+                partialFilterExpression={
+                    "status": {"$in": ACTIVE_STATUSES},
+                    "short_id": {"$type": "string"},
+                },
+            ),
+        ]
+
+    @classmethod
+    async def create_ticket(cls, author_id: int) -> Self:
+        ticket = cls(author_id=author_id)
+        while True:
+            try:
+                return await ticket.insert()
+            except DuplicateKeyError as error:
+                if (error.details or {}).get("keyPattern") != {"short_id": 1}:
+                    raise
+
+            # After a collision, choose a free number. The index resolves races.
+            used = set(await cls.get_pymongo_collection().distinct(
+                "short_id", {"status": {"$in": ACTIVE_STATUSES}}
+            ))
+            available = [f"{i:04d}" for i in range(10000) if f"{i:04d}" not in used]
+            if not available:
+                raise NoTicketNumbersAvailable
+            ticket.short_id = choice(available)
 
     @validate_call
     async def add_message(self, message: Message) -> Self:
