@@ -17,7 +17,9 @@
           cacert
         ];
 
-        # SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-certificates.crt";
+        shellHook = ''
+          export SSL_CERT_FILE="$NIX_SSL_CERT_FILE"
+        '';
       };
     };
 }
