@@ -3,6 +3,7 @@ import os
 
 from discord.ext import commands
 import discord
+from src.database import connection
 
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ class Bot(commands.Bot):
                         )
 
     async def setup_hook(self) -> None:
+        await connection.init()
+
         logger.info("Loading extensions...")
         await self.load_extensions()
         logger.info("Extensions loaded.")
