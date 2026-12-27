@@ -8,12 +8,17 @@ from pydantic import BaseModel, Field, validate_call
 from pymongo import IndexModel
 from pymongo.errors import DuplicateKeyError
 
+from .constants import DiscordId
+
 
 class Message(BaseModel):
-    message_id: int
-    author_id: int
+    ordered_message_id: int
+    discord_message_id: DiscordId
+    author_id: DiscordId
     content: str
-    replied_to: int | None = None
+    replied_to: int | None = (
+        None  # replied_to takes ordered_message_id, not discord_message_id
+    )
     media_links: list[str] | None = None
 
 
@@ -33,8 +38,8 @@ def random_short_id() -> str:
 
 class Ticket(Document):
     short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9]{4}$")
-    author_id: int
-    moderator_id: int | None = None
+    author_id: DiscordId
+    moderator_id: DiscordId | None = None
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     message_history: list[Message] = Field(default_factory=list)
@@ -54,7 +59,7 @@ class Ticket(Document):
         ]
 
     @classmethod
-    async def create_ticket(cls, author_id: int) -> Self:
+    async def create_ticket(cls, author_id: DiscordId) -> Self:
         ticket = cls(author_id=author_id)
         while True:
             try:
@@ -64,9 +69,11 @@ class Ticket(Document):
                     raise
 
             # After a collision, choose a free number. The index resolves races.
-            used = set(await cls.get_pymongo_collection().distinct(
-                "short_id", {"status": {"$in": ACTIVE_STATUSES}}
-            ))
+            used = set(
+                await cls.get_pymongo_collection().distinct(
+                    "short_id", {"status": {"$in": ACTIVE_STATUSES}}
+                )
+            )
             available = [f"{i:04d}" for i in range(10000) if f"{i:04d}" not in used]
             if not available:
                 raise NoTicketNumbersAvailable
@@ -79,7 +86,7 @@ class Ticket(Document):
     @classmethod
     @validate_call
     async def start_review(
-        cls, ticket_id: PydanticObjectId, moderator_id: int
+        cls, ticket_id: PydanticObjectId, moderator_id: DiscordId
     ) -> Self | None:
         """Return the claimed ticket, or None if unavailable."""
         return await cls.find_one(
@@ -92,7 +99,7 @@ class Ticket(Document):
     @classmethod
     @validate_call
     async def close_ticket(
-        cls, ticket_id: PydanticObjectId, moderator_id: int
+        cls, ticket_id: PydanticObjectId, moderator_id: DiscordId
     ) -> Self | None:
         """Close an active review, retaining the assigned moderator."""
         return await cls.find_one(
@@ -105,7 +112,7 @@ class Ticket(Document):
     @classmethod
     @validate_call
     async def release_review(
-        cls, ticket_id: PydanticObjectId, moderator_id: int
+        cls, ticket_id: PydanticObjectId, moderator_id: DiscordId
     ) -> Self | None:
         """Return the assigned moderator's ticket to the open queue."""
         return await cls.find_one(

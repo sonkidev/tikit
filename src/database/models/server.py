@@ -4,8 +4,7 @@ from beanie import Document
 from pydantic import AfterValidator, Field, validate_call
 from pymongo import IndexModel, ReturnDocument
 
-# BSON integers are signed 64-bit values.
-DiscordId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+from .constants import DiscordId
 
 
 def validate_moderators(ids: list[int]) -> list[int]:
