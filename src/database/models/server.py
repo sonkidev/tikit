@@ -19,6 +19,7 @@ ModeratorList = Annotated[list[DiscordId], AfterValidator(validate_moderators)]
 class ServerConfig(Document):
     guild_id: DiscordId
     moderators_list: ModeratorList = Field(default_factory=list)
+    tickets_category_id: DiscordId
 
     class Settings:
         validate_on_save = True
@@ -39,7 +40,7 @@ class ServerConfig(Document):
         return cls.model_validate(data)
 
     @classmethod
-    async def _update_moderators(cls, guild_id: int, update: dict) -> Self | None:
+    async def _update_fields(cls, guild_id: int, update: dict) -> Self | None:
         """Return the updated config or None if the guild has no config."""
         data = await cls.get_pymongo_collection().find_one_and_update(
             {"guild_id": guild_id}, update, return_document=ReturnDocument.AFTER
@@ -48,10 +49,19 @@ class ServerConfig(Document):
 
     @classmethod
     @validate_call
+    async def set_tickets_category(
+        cls, guild_id: DiscordId, category_id: DiscordId
+    ) -> Self | None:
+        return await cls._update_fields(
+            guild_id, {"$set": {"tickets_category_id": category_id}}
+        )
+
+    @classmethod
+    @validate_call
     async def add_moderator(
         cls, guild_id: DiscordId, moderator_id: DiscordId
     ) -> Self | None:
-        return await cls._update_moderators(
+        return await cls._update_fields(
             guild_id, {"$addToSet": {"moderators_list": moderator_id}}
         )
 
@@ -60,7 +70,7 @@ class ServerConfig(Document):
     async def remove_moderator(
         cls, guild_id: DiscordId, moderator_id: DiscordId
     ) -> Self | None:
-        return await cls._update_moderators(
+        return await cls._update_fields(
             guild_id, {"$pull": {"moderators_list": moderator_id}}
         )
 
@@ -69,6 +79,6 @@ class ServerConfig(Document):
     async def set_moderators(
         cls, guild_id: DiscordId, moderators_list: ModeratorList
     ) -> Self | None:
-        return await cls._update_moderators(
+        return await cls._update_fields(
             guild_id, {"$set": {"moderators_list": moderators_list}}
         )
