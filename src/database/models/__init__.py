@@ -1,3 +1,4 @@
+from .server import ServerConfig
 from .ticket import Ticket
 
-__all_models__ = [Ticket]
+__all_models__ = [Ticket, ServerConfig]
