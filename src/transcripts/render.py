@@ -10,6 +10,7 @@ from .content import body, text
 from .media import CDN
 from .messages import Entry
 from .people import Person
+from .timeline import action_row, timeline
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -87,11 +88,14 @@ def render(
     hosts = " ".join("https://" + host for host in sorted(CDN))
     rows = []
     day = None
-    for entry in entries.values():
-        if day != entry.created.date():
-            day = entry.created.date()
+    for at, entry in timeline(entries, ticket.activities):
+        if day != at.date():
+            day = at.date()
             rows.append(f'<div class="day">{day:%B %d, %Y}</div>')
-        rows.append(message(entry, entries, people, media or {}))
+        if isinstance(entry, Entry):
+            rows.append(message(entry, entries, people, media or {}))
+        else:
+            rows.append(action_row(entry, people))
     title = escape(ticket.title or "Support ticket")
     description = text(ticket.description or "", people)
     closed = date(ticket.closed_at) if ticket.closed_at else "Unavailable"

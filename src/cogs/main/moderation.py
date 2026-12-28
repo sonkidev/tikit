@@ -31,7 +31,9 @@ async def change_review(
     if member.id not in config.moderators_list:
         return "Only moderators listed in Tikit settings can accept tickets."
 
-    ticket = await Ticket.start_review(guild.id, ticket_id, member.id)
+    ticket = await Ticket.start_review(
+        guild.id, ticket_id, member.id, actor_name=member.display_name
+    )
     if ticket is None:
         return "This ticket has already been accepted or closed."
 
@@ -41,7 +43,7 @@ async def change_review(
         else None
     )
     if not isinstance(channel, discord.TextChannel):
-        await Ticket.release_review(ticket_id, member.id)
+        await undo_claim(ticket)
         return "The ticket channel is unavailable."
 
     try:
@@ -53,7 +55,7 @@ async def change_review(
             reason=f"Accepted Tikit ticket #{ticket.short_id}",
         )
     except discord.HTTPException:
-        await Ticket.release_review(ticket_id, member.id)
+        await undo_claim(ticket)
         logging.getLogger(__name__).exception("Cannot grant access to %s", channel.id)
         return (
             "Could not grant channel access. Ask an admin to check Tikit's permissions."
@@ -101,7 +103,26 @@ async def release_ticket(
             )
 
     # Keep the ticket unavailable to other reviewers until Discord confirms removal.
-    released = await Ticket.release_review(ticket_id, member.id)
+    released = await Ticket.release_review(
+        ticket_id, member.id, actor_name=member.display_name
+    )
     if released is None:
         return "This ticket is no longer assigned to you."
     return released, channel
+
+
+async def undo_claim(ticket: Ticket) -> None:
+    """Remove only the failed claim, without recording a voluntary release."""
+    action_id = ticket.activities[-1].action_id
+    await Ticket.get_pymongo_collection().update_one(
+        {
+            "_id": ticket.id,
+            "status": "Reviewing",
+            "moderator_id": ticket.moderator_id,
+            "activities.action_id": action_id,
+        },
+        {
+            "$set": {"status": "Opened", "moderator_id": None},
+            "$pull": {"activities": {"action_id": action_id}},
+        },
+    )

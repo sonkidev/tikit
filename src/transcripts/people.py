@@ -22,6 +22,9 @@ async def participants(
     guild: discord.Guild, ticket: Ticket, entries: dict[int, Entry]
 ) -> dict[int, Person]:
     names = {e.author: e.data.get("author_name") for e in entries.values() if e.author}
+    for action in ticket.activities:
+        if action.actor_name and not names.get(action.actor_id):
+            names[action.actor_id] = action.actor_name
     for uid in (ticket.author_id, ticket.moderator_id, ticket.closed_by_id):
         if uid:
             names.setdefault(uid, None)

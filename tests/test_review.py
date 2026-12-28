@@ -14,7 +14,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.oid = PydanticObjectId()
         self.channel = Mock(spec=discord.TextChannel, id=10)
         self.pin = self.channel.get_partial_message.return_value = AsyncMock()
-        self.member = Mock(spec=discord.Member, id=2)
+        self.member = Mock(spec=discord.Member, id=2, display_name="Kai")
         self.click = Mock(
             guild=Mock(id=1),
             channel_id=20,
@@ -68,7 +68,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         match = ReviewButton.__discord_ui_compiled_template__.fullmatch(key)
         restored = await ReviewButton.from_custom_id(self.click, button.item, match)
         await restored.callback(self.click)
-        self.release.assert_awaited_once_with(self.oid, 2)
+        self.release.assert_awaited_once_with(self.oid, 2, actor_name="Kai")
         self.assertIsNone(self.channel.set_permissions.await_args.kwargs["overwrite"])
         self.assertIn(
             "Moderator: None",
@@ -78,7 +78,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(accept.item.custom_id, f"tikit:accept:{self.oid}:30")
         self.member.id = self.review.moderator_id = 3
         await accept.callback(self.click)
-        self.claim.assert_awaited_once_with(1, self.oid, 3)
+        self.claim.assert_awaited_once_with(1, self.oid, 3, actor_name="Kai")
         self.assertTrue(self.channel.set_permissions.await_args.kwargs["view_channel"])
         self.assertTrue(
             self.button(self.click.message.edit.await_args.kwargs["view"]).release

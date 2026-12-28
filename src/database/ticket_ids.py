@@ -1,11 +1,23 @@
 from random import choices
 from string import ascii_lowercase, digits
 
+from pymongo import IndexModel
 from pymongo.asynchronous.collection import AsyncCollection
 
 ALPHABET = digits + ascii_lowercase
 ID_LENGTH = 4
 ACTIVE_STATUSES = ["Opened", "Reviewing"]
+
+
+SHORT_ID_KEY = {"guild_id": 1, "short_id": 1}
+SHORT_ID_INDEX = IndexModel(
+    list(SHORT_ID_KEY.items()),
+    unique=True,
+    partialFilterExpression={
+        "status": {"$in": ACTIVE_STATUSES},
+        "short_id": {"$type": "string"},
+    },
+)
 
 
 class NoTicketNumbersAvailable(Exception):

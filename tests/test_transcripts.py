@@ -38,6 +38,7 @@ class TranscriptTests(unittest.IsolatedAsyncioTestCase):
         history.find.return_value.to_list = AsyncMock(return_value=events)
         ticket = Item(
             short_id="a0b1",
+            activities=[],
             created_at=now,
             closed_at=now,
             author_id=2,
