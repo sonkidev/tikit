@@ -1,32 +1,88 @@
 import logging
+from contextlib import AsyncExitStack
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
-from src.database.models.ticket import NoTicketNumbersAvailable, Ticket
+from src.database.models import ServerConfig, Ticket
+from src.database.models.ticket import NoTicketNumbersAvailable
+
+from .views import ServerNotConfigured, TicketCreated, TicketInfo, TicketNotice
 
 logger = logging.getLogger(__name__)
 
 
-class Main(commands.Cog):
-    create = app_commands.Group(name="create", description="Create a support request")
+async def _open_ticket(guild: discord.Guild, author: discord.Member) -> TicketNotice:
+    config = await ServerConfig.find_one({"guild_id": guild.id})
+    if config is None or config.tickets_category_id is None:
+        return ServerNotConfigured()
 
-    @create.command(name="ticket", description="Create a ticket for the moderation team")
-    async def create_ticket(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
+    category = guild.get_channel(config.tickets_category_id)
+    if not isinstance(category, discord.CategoryChannel):
+        return ServerNotConfigured()
+
+    access = discord.PermissionOverwrite(
+        view_channel=True, send_messages=True, read_message_history=True
+    )
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        author: access,
+        guild.me: access,
+    }
+
+    # Undo partial creation if Discord or MongoDB rejects a later step.
+    async with AsyncExitStack() as rollback:
+        ticket = await Ticket.create_ticket(author_id=author.id)
+        rollback.push_async_callback(ticket.delete)
+        channel = await guild.create_text_channel(
+            f"ticket-{ticket.short_id}", category=category, overwrites=overwrites
+        )
+        rollback.push_async_callback(channel.delete)
+        await ticket.set_channel(channel.id)
+        await channel.send(
+            view=TicketInfo(author.id), allowed_mentions=discord.AllowedMentions.none()
+        )
+        if await ServerConfig.add_ticket(guild.id, str(ticket.id)) is None:
+            return ServerNotConfigured()
+        rollback.pop_all()
+
+    return TicketCreated(channel.id)
+
+
+async def create_ticket(author_id: int, interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    guild = interaction.guild
+    author = interaction.user
+    if guild is None or not isinstance(author, discord.Member) or author.id != author_id:
+        view = ServerNotConfigured()
+    else:
         try:
-            ticket = await Ticket.create_ticket(author_id=interaction.user.id)
+            view = await _open_ticket(guild, author)
         except NoTicketNumbersAvailable:
-            message = "All ticket numbers are in use. Please try again later."
-        except PyMongoError:
-            logger.exception("Failed to create ticket")
-            message = "Could not confirm ticket creation. Please try again later."
-        else:
-            message = f"Ticket #{ticket.short_id} created."
+            view = TicketNotice("All ticket numbers are in use. Please try again later.")
+        except discord.Forbidden:
+            logger.exception("Insufficient permissions in guild %s", guild.id)
+            view = TicketNotice("Tikit lacks the required permissions. Please contact a server admin.")
+        except (discord.HTTPException, PyMongoError, ValidationError):
+            logger.exception("Ticket creation failed in guild %s", guild.id)
+            view = TicketNotice("Could not create your ticket. Please try again later.")
 
-        await interaction.edit_original_response(content=message)
+    await interaction.edit_original_response(view=view)
+
+
+class Main(commands.Cog):
+    create = app_commands.Group(
+        name="create", description="Create a support request", guild_only=True
+    )
+
+    @create.command(
+        name="ticket", description="Create a ticket for the moderation team"
+    )
+    async def create_ticket(self, interaction: discord.Interaction) -> None:
+        await create_ticket(interaction.user.id, interaction)
 
 
 async def setup(bot: commands.Bot) -> None:

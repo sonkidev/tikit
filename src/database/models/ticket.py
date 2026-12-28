@@ -43,6 +43,7 @@ class Ticket(Document):
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     message_history: list[Message] = Field(default_factory=list)
+    assigned_channel_id: DiscordId | None = None
 
     class Settings:
         validate_on_save = True
@@ -78,6 +79,10 @@ class Ticket(Document):
             if not available:
                 raise NoTicketNumbersAvailable
             ticket.short_id = choice(available)
+
+    @validate_call
+    async def set_channel(self, channel_id: DiscordId) -> Self:
+        return await self.update({"$set": {"assigned_channel_id": channel_id}})
 
     @validate_call
     async def add_message(self, message: Message) -> Self:

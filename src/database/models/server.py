@@ -1,4 +1,4 @@
-from typing import Annotated, Self
+from typing import Annotated, Self, List
 
 from beanie import Document
 from pydantic import AfterValidator, Field, validate_call
@@ -19,7 +19,9 @@ ModeratorList = Annotated[list[DiscordId], AfterValidator(validate_moderators)]
 class ServerConfig(Document):
     guild_id: DiscordId
     moderators_list: ModeratorList = Field(default_factory=list)
-    tickets_category_id: DiscordId
+    tickets_category_id: DiscordId | None = None
+    moderator_channel_id: DiscordId | None = None
+    tickets: List[str] = Field(default_factory=list)
 
     class Settings:
         validate_on_save = True
@@ -54,6 +56,20 @@ class ServerConfig(Document):
     ) -> Self | None:
         return await cls._update_fields(
             guild_id, {"$set": {"tickets_category_id": category_id}}
+        )
+
+    @classmethod
+    @validate_call
+    async def add_ticket(cls, guild_id: DiscordId, ticket_id: str) -> Self | None:
+        return await cls._update_fields(guild_id, {"$addToSet": {"tickets": ticket_id}})
+
+    @classmethod
+    @validate_call
+    async def set_moderator_channel(
+        cls, guild_id: DiscordId, channel_id: DiscordId
+    ) -> Self | None:
+        return await cls._update_fields(
+            guild_id, {"$set": {"moderator_channel_id": channel_id}}
         )
 
     @classmethod
