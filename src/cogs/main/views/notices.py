@@ -24,6 +24,16 @@ class TicketCreated(TicketNotice):
 
 
 class TicketClosed(TicketNotice):
-    def __init__(self, short_id: str, closed_by_id: int, transcript: File) -> None:
-        super().__init__(f"Ticket #{short_id} was closed by <@{closed_by_id}>.")
+    def __init__(
+        self,
+        short_id: str,
+        closed_by_id: int,
+        transcript: File,
+        *,
+        dm_failed: bool = False,
+    ) -> None:
+        message = f"Ticket #{short_id} was closed by <@{closed_by_id}>."
+        if dm_failed:
+            message += "\nCould not send the transcript to the author by DM."
+        super().__init__(message)
         self.add_item(ui.File(transcript))
