@@ -98,3 +98,30 @@ class ServerConfig(Document):
         return await cls._update_fields(
             guild_id, {"$set": {"moderators_list": moderators_list}}
         )
+
+    @classmethod
+    @validate_call
+    async def configure(
+        cls,
+        guild_id: DiscordId,
+        tickets_category_id: DiscordId,
+        moderator_channel_id: DiscordId,
+        moderators_list: ModeratorList,
+    ) -> Self:
+        """Save the setup form without replacing existing ticket references."""
+        if not moderators_list:
+            raise ValueError("Select at least one moderator")
+        data = await cls.get_pymongo_collection().find_one_and_update(
+            {"guild_id": guild_id},
+            {
+                "$set": {
+                    "tickets_category_id": tickets_category_id,
+                    "moderator_channel_id": moderator_channel_id,
+                    "moderators_list": moderators_list,
+                },
+                "$setOnInsert": {"tickets": []},
+            },
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+        return cls.model_validate(data)
