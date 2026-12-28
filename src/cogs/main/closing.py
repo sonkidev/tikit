@@ -10,6 +10,7 @@ from src.database.models import Ticket
 from .delivery import deliver_transcript
 from .history import history_lock
 from .moderation import review_lock
+from .retention import confirm_deletion
 from .views import TicketNotice
 
 logger = logging.getLogger(__name__)
@@ -95,8 +96,9 @@ async def close_ticket(interaction: discord.Interaction) -> None:
         await channel.delete(
             reason=f"Tikit: ticket #{ticket.short_id} closed by {ticket.closed_by_id or actor_id}"
         )
-    except discord.NotFound:
-        return
+    except discord.NotFound as error:
+        if error.code != 10003:  # Unknown Channel
+            return
     except discord.HTTPException:
         logger.exception("Could not delete closed ticket channel %s", channel.id)
         await interaction.followup.send(
@@ -105,3 +107,8 @@ async def close_ticket(interaction: discord.Interaction) -> None:
             ),
             ephemeral=True,
         )
+        return
+    try:
+        await confirm_deletion(channel)
+    except PyMongoError:
+        logger.exception("Could not record deletion of channel %s", channel.id)

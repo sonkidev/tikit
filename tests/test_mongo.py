@@ -2,13 +2,14 @@ import asyncio
 import os
 import unittest
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace as Item
 from uuid import uuid4
 
 from beanie import init_beanie
 from pymongo import AsyncMongoClient, IndexModel
 from pymongo.errors import DuplicateKeyError
 
-from src.cogs.main.retention import purge_history
+from src.cogs.main.retention import confirm_deletion, purge_history
 from src.database.closure import begin_close, finish_close, reserve_archive
 from src.database.limits import TicketLimitReached
 from src.database.models import MessageEvent, ServerConfig, Ticket, __all_models__
@@ -108,6 +109,7 @@ class MongoTests(unittest.IsolatedAsyncioTestCase):
             status="Closed",
             closed_at=old,
             archive_message_id=4,
+            assigned_channel_id=3,
         ).insert()
         await ServerConfig(guild_id=1, tickets=[str(ticket.id)]).insert()
         await MessageEvent(
@@ -128,6 +130,10 @@ class MongoTests(unittest.IsolatedAsyncioTestCase):
         ).insert()
         await purge_history(0)
         self.assertEqual(await Ticket.count(), 3)
+        await purge_history(30)
+        self.assertEqual(await Ticket.count(), 3)
+        self.assertEqual(await MessageEvent.count(), 1)
+        await confirm_deletion(Item(guild=Item(id=1), id=3))
         await purge_history(30)
         self.assertEqual(await Ticket.count(), 2)
         self.assertIsNone(await Ticket.get(ticket.id))

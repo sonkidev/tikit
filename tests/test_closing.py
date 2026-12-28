@@ -38,6 +38,9 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         self.ticket = ticket
         collection = self.enterContext(patch.object(Ticket, "get_pymongo_collection"))
         collection.return_value.find_one = AsyncMock(return_value={"_id": ticket.id})
+        self.deleted = self.enterContext(
+            patch("src.cogs.main.closing.confirm_deletion")
+        )
         self.close = self.enterContext(
             patch("src.cogs.main.closing.begin_close", return_value=ticket)
         )
@@ -86,6 +89,7 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         self.guild.get_member.assert_called_once_with(4)
         self.finish.assert_awaited_once_with(self.ticket, 5, 123)
         self.export.assert_awaited_once()
+        self.deleted.assert_awaited_once_with(self.channel)
         self.assertEqual(order, ["moderators", "dm", "deleted"])
         self.channel.send.assert_not_called()
 
@@ -129,6 +133,7 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("src.cogs.main.closing"):
             await close_ticket(self.interaction)
         self.interaction.followup.send.assert_awaited_once()
+        self.deleted.assert_not_awaited()
 
     async def test_cannot_close(self):
         self.close.return_value = None

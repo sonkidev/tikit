@@ -97,7 +97,7 @@ Tikit reserves the ticket number and user slot while the ticket is in `Closing`.
 
 Run a single bot instance for each server. Access changes and closure share an in-process lock.
 
-With `HISTORY_RETENTION_DAYS` set to a positive value, Tikit checks for expired tickets at startup and hourly. It permanently removes the ticket, its messages and activity, and its server configuration reference. Only closed tickets with a confirmed Discord archive ID qualify. Older records without a receipt are preserved. Discord copies remain available until deleted separately. Expired tickets disappear from `/export`.
+With `HISTORY_RETENTION_DAYS` set to a positive value, Tikit checks for expired tickets at startup and hourly. It permanently removes the ticket, its messages and activity, and its server configuration reference. Cleanup requires both a confirmed archive and confirmation that Discord deleted the ticket channel. Records missing either confirmation are preserved. Discord copies remain available until deleted separately. Expired tickets disappear from `/export`.
 
 `docker compose down` stops the services and preserves the `mongo_data` volume. MongoDB creates users only when it first starts with an empty volume. To rotate credentials, update the passwords in MongoDB and in `.env`.
 
