@@ -5,10 +5,17 @@ from io import BytesIO
 import discord
 from aiohttp import ClientError
 
-from src.database.closure import claim_dm, finish_close, reserve_archive
+from src.database.closure import (
+    claim_dm,
+    finish_close,
+    reserve_archive,
+    snapshot_changed,
+)
 from src.database.models import Ticket
 from src.transcripts import export_ticket
 
+from .freeze import freeze, restore
+from .history import history_lock
 from .privacy import moderator_target
 from .views import TicketClosed, TicketNotice
 
@@ -40,6 +47,7 @@ async def archive_ticket(
     guild = channel.guild
     if ticket.guild_id != guild.id or ticket.assigned_channel_id != channel.id:
         raise ValueError("Ticket does not belong to this channel")
+    await freeze(ticket, channel)
     # Only the exported snapshot is marked closed before Discord confirms receipt.
     snapshot = ticket.model_copy(
         update={
@@ -49,6 +57,9 @@ async def archive_ticket(
         }
     )
     archive = await export_ticket(snapshot, guild)
+    if await snapshot_changed(ticket):
+        archive.close()
+        return None
     target = await moderator_target(guild)
     if target is None or target.id == channel.id:
         return None
@@ -64,8 +75,18 @@ async def archive_ticket(
     )
     if not any(item.filename == archive.filename for item in receipt.attachments):
         raise RuntimeError("Discord did not confirm the transcript attachment")
-    if not await finish_close(ticket, actor_id, receipt.id):
-        raise RuntimeError("Lost ownership of the close attempt")
+    async with history_lock(channel.id):
+        committed = await finish_close(ticket, actor_id, receipt.id)
+    if not committed:
+        dm_copy.close()
+        if await snapshot_changed(ticket):
+            await receipt.edit(
+                view=TicketNotice(
+                    "Ticket history changed. Retry /close ticket to archive it."
+                ),
+                attachments=[],
+            )
+        return None
     return dm_copy
 
 
@@ -79,6 +100,12 @@ async def deliver_transcript(
         logger.exception("Could not archive ticket %s", ticket.id)
         dm_copy = None
     if dm_copy is None:
+        # Keep Closing and the persisted backup if Discord rejects restoration.
+        try:
+            await restore(ticket, channel)
+        except (discord.DiscordException, ClientError, OSError, ValueError):
+            logger.exception("Cannot restore ticket permissions for %s", ticket.id)
+            return False, False
         await finish_close(ticket, actor_id, None)
         return False, False
 

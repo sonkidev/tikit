@@ -91,6 +91,8 @@ Tikit requires a confirmed moderator archive before deleting the ticket channel.
 
 ### Retrying a failed closure
 
+Tikit makes the channel read-only before taking the transcript snapshot. Discord administrators can bypass channel restrictions. If Tikit records a late message, edit, or deletion during export, it cancels the closure and restores the previous send permissions so you can retry. A successfully archived channel stays read-only until deletion.
+
 Tikit reserves the ticket number and user slot while the ticket is in `Closing`. If the upload fails, fix the channel permissions or delivery issue and run `/close ticket` again. A retry reuses the pending archive message when available. After a bot crash, allow five minutes for the previous attempt to expire. If only the channel deletion failed, retrying skips completed steps.
 
 ## Database maintenance

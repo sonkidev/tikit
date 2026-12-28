@@ -30,10 +30,15 @@ class TicketHistory(commands.Cog):
                     "assigned_channel_id": channel_id,
                     "status": {"$ne": "Closed"},
                 },
-                {"_id": 1},
+                {"_id": 1, "status": 1},
             )
             if ticket is None:
                 return
+            if ticket.get("status") == "Closing":
+                await Ticket.get_pymongo_collection().update_one(
+                    {"_id": ticket["_id"], "status": "Closing"},
+                    {"$set": {"snapshot_dirty": True}},
+                )
             await MessageEvent.insert_many(
                 [
                     MessageEvent(

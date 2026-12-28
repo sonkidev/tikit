@@ -35,6 +35,7 @@ class Ticket(Document):
     author_id: DiscordId
     moderator_id: DiscordId | None = None
     user_slot: int | None = None
+    send_backup: dict[str, dict[str, bool | None]] = Field(default_factory=dict)
     closing_since: datetime | None = None
     close_token: PydanticObjectId | None = None
     pending_archive_id: DiscordId | None = None

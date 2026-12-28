@@ -46,6 +46,15 @@ def attempt(ticket: Ticket) -> dict:
     return {"_id": ticket.id, "status": "Closing", "close_token": ticket.close_token}
 
 
+async def snapshot_changed(ticket: Ticket) -> bool:
+    return (
+        await Ticket.get_pymongo_collection().find_one(
+            {**attempt(ticket), "snapshot_dirty": True}, {"_id": 1}
+        )
+        is not None
+    )
+
+
 async def reserve_archive(ticket: Ticket, channel_id: int, message_id: int) -> bool:
     result = await Ticket.get_pymongo_collection().update_one(
         attempt(ticket),
@@ -56,10 +65,17 @@ async def reserve_archive(ticket: Ticket, channel_id: int, message_id: int) -> b
 
 async def finish_close(ticket: Ticket, actor_id: int, archive_id: int | None) -> bool:
     """Only the worker owning the current attempt can commit or roll it back."""
-    unset = {"closing_since": "", "close_token": ""}
+    selector = attempt(ticket)
+    unset = {
+        "closing_since": "",
+        "close_token": "",
+        "send_backup": "",
+        "snapshot_dirty": "",
+    }
     if archive_id is None:
         fields = {"status": "Reviewing" if ticket.moderator_id else "Opened"}
     else:
+        selector["snapshot_dirty"] = {"$ne": True}
         unset.update(pending_channel_id="", pending_archive_id="")
         fields = {
             "status": "Closed",
@@ -69,7 +85,7 @@ async def finish_close(ticket: Ticket, actor_id: int, archive_id: int | None) ->
             "dm_pending": True,
         }
     result = await Ticket.get_pymongo_collection().update_one(
-        attempt(ticket),
+        selector,
         {"$set": fields, "$unset": unset},
     )
     return bool(result.matched_count)

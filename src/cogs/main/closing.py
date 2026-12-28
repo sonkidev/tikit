@@ -76,7 +76,7 @@ async def close_ticket(interaction: discord.Interaction) -> None:
                 await interaction.edit_original_response(
                     view=TicketNotice(
                         "Could not confirm the archive. The channel was kept. "
-                        "Check the private moderator channel and retry /close ticket."
+                        "Check channel permissions and retry /close ticket. If interrupted, wait five minutes."
                     )
                 )
                 return

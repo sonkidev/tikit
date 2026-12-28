@@ -9,6 +9,7 @@ from beanie import init_beanie
 from pymongo import AsyncMongoClient, IndexModel
 from pymongo.errors import DuplicateKeyError
 
+from src.cogs.main.history import TicketHistory
 from src.cogs.main.retention import confirm_deletion, purge_history
 from src.database.closure import begin_close, claim_dm, finish_close, reserve_archive
 from src.database.limits import TicketLimitReached
@@ -80,6 +81,18 @@ class MongoTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(DuplicateKeyError):
             await Ticket(guild_id=1, author_id=7, short_id=ticket.short_id).insert()
         self.assertTrue(await reserve_archive(claim, 8, 7))
+        await TicketHistory().record(
+            1,
+            3,
+            [
+                {
+                    "event": "created",
+                    "discord_message_id": 45,
+                    "occurred_at": datetime.now(UTC),
+                }
+            ],
+        )
+        self.assertFalse(await finish_close(claim, 4, 7))
         self.assertTrue(await finish_close(claim, 4, None))
         self.assertEqual((await Ticket.get(ticket.id)).status, "Reviewing")
         stale = await close(4)
