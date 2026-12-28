@@ -1,0 +1,91 @@
+name: Tikit CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Tests have read-only access to the source. The deploy job needs no API token.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Python 3.13)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017/tcp
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: "3.13"
+          enable-cache: false
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Run tests, including disposable MongoDB integration tests
+        env:
+          TIKIT_TEST_MONGODB_URI: mongodb://127.0.0.1:${{ job.services.mongo.ports[27017] }}
+        run: uv run --locked --no-sync python -m unittest discover -s tests -v
+
+  deploy:
+    name: Deploy tested main commit
+    needs: test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.TIKIT_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {}
+    environment: production
+    concurrency:
+      group: tikit-production
+      cancel-in-progress: false
+    steps:
+      - name: Request deployment over authenticated SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.TIKIT_DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.TIKIT_DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.TIKIT_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.TIKIT_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.TIKIT_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          DEPLOY_PORT=${DEPLOY_PORT:-22}
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$DEPLOY_USER" != root ]]
+          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]] && (( 10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535 ))
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          : "${DEPLOY_KEY:?Missing deploy SSH key}"
+          : "${DEPLOY_KNOWN_HOSTS:?Missing verified host key}"
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$tmp/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$tmp/known_hosts"
+          unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
+
+          # The target key is restricted on the server to a fixed script.
+          ssh -F /dev/null -T -i "$tmp/key" -p "$DEPLOY_PORT" -l "$DEPLOY_USER" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$tmp/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -- "$DEPLOY_HOST" "deploy $GITHUB_SHA"
