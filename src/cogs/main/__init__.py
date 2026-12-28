@@ -1,3 +1,3 @@
-from .cog import setup
+from .cog import setup, teardown
 
-__all__ = ["setup"]
+__all__ = ["setup", "teardown"]

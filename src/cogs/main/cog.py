@@ -12,6 +12,8 @@ from src.database.models.ticket import NoTicketNumbersAvailable
 
 from .constants import ALLOWED_MODERATORS_COUNT
 from .views import (
+    AcceptTicket,
+    ModeratorNotification,
     ServerNotConfigured,
     SetupView,
     TicketCreated,
@@ -24,11 +26,19 @@ logger = logging.getLogger(__name__)
 
 async def _open_ticket(guild: discord.Guild, author: discord.Member) -> TicketNotice:
     config = await ServerConfig.find_one({"guild_id": guild.id})
-    if config is None or config.tickets_category_id is None:
+    if (
+        config is None
+        or not config.tickets_category_id
+        or not config.moderator_channel_id
+        or not config.moderators_list
+    ):
         return ServerNotConfigured()
 
     category = guild.get_channel(config.tickets_category_id)
-    if not isinstance(category, discord.CategoryChannel):
+    moderator_channel = guild.get_channel(config.moderator_channel_id)
+    if not isinstance(category, discord.CategoryChannel) or not isinstance(
+        moderator_channel, discord.TextChannel
+    ):
         return ServerNotConfigured()
 
     access = discord.PermissionOverwrite(
@@ -49,11 +59,20 @@ async def _open_ticket(guild: discord.Guild, author: discord.Member) -> TicketNo
         )
         rollback.push_async_callback(channel.delete)
         await ticket.set_channel(channel.id)
-        await channel.send(
+        info = await channel.send(
             view=TicketInfo(author.id), allowed_mentions=discord.AllowedMentions.none()
         )
         if await ServerConfig.add_ticket(guild.id, str(ticket.id)) is None:
             return ServerNotConfigured()
+        rollback.push_async_callback(
+            ServerConfig.get_pymongo_collection().update_one,
+            {"guild_id": guild.id},
+            {"$pull": {"tickets": str(ticket.id)}},
+        )
+        await moderator_channel.send(
+            view=ModeratorNotification(ticket, info.id),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
         rollback.pop_all()
 
     return TicketCreated(channel.id)
@@ -155,3 +174,8 @@ class Main(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Main())
+    bot.add_dynamic_items(AcceptTicket)
+
+
+async def teardown(bot: commands.Bot) -> None:
+    bot.remove_dynamic_items(AcceptTicket)
