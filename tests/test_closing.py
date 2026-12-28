@@ -1,4 +1,7 @@
+from io import BytesIO
 from unittest.mock import AsyncMock, patch
+
+import discord
 
 from src.cogs.main.closing import close_ticket
 from src.database.models import Ticket
@@ -125,6 +128,47 @@ class ClosingTests(ClosingFixture):
         self.restore.assert_awaited_once_with(self.ticket, self.channel)
         self.finish.assert_awaited_once_with(self.ticket, 5, None)
         self.channel.delete.assert_not_called()
+
+    def set_component_receipt(self, *, name="ticket.html", size=7, uploaded=True):
+        # Shape of the real Components V2 response: attachments=[], with the
+        # upload metadata in a type-13 file component.
+        self.receipt.edit.return_value.attachments = []
+        file = {
+            "url": "https://cdn.discordapp.com/attachments/1/2/ticket.html"
+            if uploaded
+            else "attachment://ticket.html"
+        }
+        if uploaded:
+            file["attachment_id"] = "2"
+        component = discord.FileComponent(
+            {"type": 13, "file": file, "name": name, "size": size}, None
+        )
+        self.receipt.edit.return_value.components = [component]
+
+    async def test_component_attachment_confirms_close(self):
+        self.set_component_receipt()
+        await close_ticket(self.interaction)
+        self.finish.assert_awaited_once_with(self.ticket, 5, 123)
+        self.author.send.assert_awaited_once()
+        self.channel.delete.assert_awaited_once()
+        self.restore.assert_not_awaited()
+
+    async def test_unconfirmed_component_keeps_ticket(self):
+        for kwargs in ({"uploaded": False}, {"name": "other.html"}, {"size": 6}):
+            with self.subTest(**kwargs):
+                self.finish.reset_mock()
+                self.restore.reset_mock()
+                self.set_component_receipt(**kwargs)
+                with self.assertLogs("src.cogs.main.delivery"):
+                    await close_ticket(self.interaction)
+                self.finish.assert_awaited_once_with(self.ticket, 5, None)
+                self.restore.assert_awaited_once_with(self.ticket, self.channel)
+                self.author.send.assert_not_called()
+                self.channel.delete.assert_not_called()
+                # Each close attempt must own a new file, as in production.
+                self.export.return_value = discord.File(
+                    BytesIO(b"archive"), filename="ticket.html"
+                )
 
     async def test_missing_attachment_rolls_back(self):
         self.receipt.edit.return_value.attachments = []

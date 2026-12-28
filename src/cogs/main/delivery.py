@@ -66,14 +66,28 @@ async def archive_ticket(
     message = await archive_message(ticket, target)
     if message is None or await moderator_target(guild, target.id) is None:
         return None
-    dm_copy = discord.File(BytesIO(archive.fp.read()), filename=archive.filename)
+    payload = archive.fp.read()
+    dm_copy = discord.File(BytesIO(payload), filename=archive.filename)
     archive.reset()
     receipt = await message.edit(
         view=TicketClosed(ticket.short_id, actor_id, archive),
         attachments=[archive],
         allowed_mentions=discord.AllowedMentions.none(),
     )
-    if not any(item.filename == archive.filename for item in receipt.attachments):
+    # Components V2 places uploaded files in FileComponent, not necessarily
+    # in the top-level attachments array. Require a resolved upload receipt,
+    # not merely the attachment:// reference we sent.
+    confirmed = any(
+        item.filename == archive.filename for item in receipt.attachments
+    ) or any(
+        isinstance(component, discord.FileComponent)
+        and component.name == archive.filename
+        and component.size == len(payload)
+        and bool(component.media.attachment_id)
+        for component in receipt.components
+    )
+    if not confirmed:
+        dm_copy.close()
         raise RuntimeError("Discord did not confirm the transcript attachment")
     async with history_lock(channel.id):
         committed = await finish_close(ticket, actor_id, receipt.id)

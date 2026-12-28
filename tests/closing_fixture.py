@@ -63,6 +63,7 @@ class ClosingFixture(unittest.IsolatedAsyncioTestCase):
         self.receipt = self.mods.send.return_value
         self.receipt.id = self.receipt.edit.return_value.id = 123
         self.receipt.edit.return_value.attachments = [Item(filename="ticket.html")]
+        self.receipt.edit.return_value.components = []
         self.export = self.enterContext(
             patch(
                 "src.cogs.main.delivery.export_ticket",
