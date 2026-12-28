@@ -36,7 +36,15 @@ def random_short_id() -> str:
     return f"{randrange(10000):04d}"
 
 
+TITLE_LIMIT = 100
+DESCRIPTION_LIMIT = 1500
+
+
 class Ticket(Document):
+    title: str | None = Field(default=None, min_length=1, max_length=TITLE_LIMIT)
+    description: str | None = Field(
+        default=None, min_length=1, max_length=DESCRIPTION_LIMIT
+    )
     short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9]{4}$")
     author_id: DiscordId
     moderator_id: DiscordId | None = None
@@ -60,8 +68,12 @@ class Ticket(Document):
         ]
 
     @classmethod
-    async def create_ticket(cls, author_id: DiscordId) -> Self:
-        ticket = cls(author_id=author_id)
+    async def create_ticket(
+        cls, author_id: DiscordId, title: str, description: str
+    ) -> Self:
+        ticket = cls(
+            author_id=author_id, title=title.strip(), description=description.strip()
+        )
         while True:
             try:
                 return await ticket.insert()
