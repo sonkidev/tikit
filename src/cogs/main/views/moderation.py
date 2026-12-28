@@ -1,7 +1,5 @@
-import asyncio
 import logging
 import re
-from weakref import WeakValueDictionary
 
 import discord
 from beanie import PydanticObjectId
@@ -11,14 +9,9 @@ from pymongo.errors import PyMongoError
 from src.database.models import Ticket
 
 from ..constants import ACCENT_SIDEBAR_COLOR
-from ..moderation import change_review
+from ..moderation import change_review, review_lock
 from .notices import TicketNotice
 from .tickets import TicketInfo
-
-# Serialize permission changes and both message edits for the same ticket.
-_review_locks: WeakValueDictionary[PydanticObjectId, asyncio.Lock] = (
-    WeakValueDictionary()
-)
 
 
 class ReviewButton(
@@ -55,7 +48,7 @@ class ReviewButton(
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            async with _review_locks.setdefault(self.ticket_id, asyncio.Lock()):
+            async with review_lock(self.ticket_id):
                 message = await self.update_review(interaction)
         except (PyMongoError, ValidationError, discord.HTTPException):
             logging.getLogger(__name__).exception(

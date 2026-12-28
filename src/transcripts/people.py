@@ -23,6 +23,8 @@ async def participants(
 ) -> dict[int, Person]:
     names = {e.author: e.data.get("author_name") for e in entries.values() if e.author}
     for action in ticket.activities:
+        if action.target_id and not names.get(action.target_id):
+            names[action.target_id] = action.target_name
         if action.actor_name and not names.get(action.actor_id):
             names[action.actor_id] = action.actor_name
     for uid in (ticket.author_id, ticket.moderator_id, ticket.closed_by_id):

@@ -9,7 +9,9 @@ from .constants import DiscordId
 
 class TicketAction(BaseModel):
     action_id: PydanticObjectId = Field(default_factory=PydanticObjectId)
-    kind: Literal["accepted", "released"]
+    kind: Literal["accepted", "released", "added"]
+    target_id: DiscordId | None = None
+    target_name: str | None = None
     actor_id: DiscordId
     actor_name: str | None = None
     occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

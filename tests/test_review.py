@@ -40,6 +40,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
             short_id="a1b2",
             assigned_channel_id=10,
             author_id=5,
+            participant_ids=[],
             title="Title",
             description="Details",
         )
@@ -115,3 +116,9 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.release.return_value = None
         await self.button(ModeratorNotification(self.review, 30)).callback(self.click)
         self.click.message.edit.assert_not_called()
+
+    async def test_invited_reviewer_keeps_access(self):
+        self.review.participant_ids = [2]
+        await self.button(ModeratorNotification(self.review, 30)).callback(self.click)
+        self.channel.set_permissions.assert_not_called()
+        self.release.assert_awaited_once()

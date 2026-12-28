@@ -49,3 +49,5 @@ footer{text-align:center;border-top:1px solid #454850;padding:20px;margin-top:28
 .activity.released>span{color:#f0b66b}
 .activity time{white-space:nowrap}
 @media(max-width:560px){.activity{padding-left:48px}.activity>span{width:36px}}
+.activity.added>span{color:#95bcff}
+.activity.added strong{color:#dbdee1;font-weight:600}

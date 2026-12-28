@@ -1,9 +1,19 @@
+import asyncio
 import logging
+from weakref import WeakValueDictionary
 
 import discord
 from beanie import PydanticObjectId
 
 from src.database.models import ServerConfig, Ticket
+
+
+_locks: WeakValueDictionary[PydanticObjectId, asyncio.Lock] = WeakValueDictionary()
+
+
+def review_lock(ticket_id: PydanticObjectId) -> asyncio.Lock:
+    """Serialize invitations and moderator permission changes for one ticket."""
+    return _locks.setdefault(ticket_id, asyncio.Lock())
 
 
 async def change_review(
@@ -86,8 +96,8 @@ async def release_ticket(
     if not isinstance(channel, discord.TextChannel):
         return "The ticket channel is unavailable."
 
-    # Keep the author's access even if they accepted their own ticket.
-    if member.id != ticket.author_id:
+    # Releasing the review must not remove an independent invitation.
+    if member.id != ticket.author_id and member.id not in ticket.participant_ids:
         try:
             await channel.set_permissions(
                 member,

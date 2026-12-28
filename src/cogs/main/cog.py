@@ -4,6 +4,7 @@ from discord.ext import commands
 
 from .closing import close_ticket
 from .history import TicketHistory
+from .participants import add_participant
 from .settings import show_setup
 from .tickets import show_ticket_form
 from .views import ReviewButton
@@ -17,6 +18,16 @@ class Main(commands.Cog):
     close = app_commands.Group(
         name="close", description="Close a support request", guild_only=True
     )
+
+    @app_commands.command(
+        name="add", description="Add a member to the ticket you are reviewing"
+    )
+    @app_commands.guild_only()
+    @app_commands.describe(member="Server member or moderator to invite to this ticket")
+    async def add(
+        self, interaction: discord.Interaction, member: discord.Member
+    ) -> None:
+        await add_participant(interaction, member)
 
     @close.command(name="ticket", description="Close the ticket in this channel")
     async def close_current_ticket(self, interaction: discord.Interaction) -> None:

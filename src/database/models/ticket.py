@@ -38,6 +38,7 @@ class Ticket(Document):
     closed_by_id: DiscordId | None = None
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    participant_ids: list[DiscordId] = Field(default_factory=list)
     activities: list[TicketAction] = Field(default_factory=list)
     assigned_channel_id: DiscordId | None = None
 
