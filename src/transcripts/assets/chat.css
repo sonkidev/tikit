@@ -7,7 +7,11 @@ nav,main{max-width:940px;margin:auto;padding:0 28px}
 nav{height:58px;display:flex;align-items:center;gap:12px;font-weight:650;color:#f2f3f5;white-space:nowrap}
 nav strong{font-size:25px;color:#949ba4;font-weight:500}
 em{font-style:normal;font-weight:450;color:#b5bac1;border-left:1px solid #43454c;padding-left:16px;overflow:hidden;text-overflow:ellipsis}
-.status{margin-left:auto;background:#24423c;color:#78deb0;font-size:12px;border-radius:20px;padding:4px 12px}
+.icon{display:inline-block;width:16px;height:16px;vertical-align:middle;flex:none}
+.status .icon{width:14px;height:14px}
+.reply .icon{margin-right:5px}
+.file .icon{margin-right:6px;color:#95bcff}
+.status{display:inline-flex;align-items:center;gap:6px;margin-left:auto;background:#24423c;color:#78deb0;font-size:12px;border-radius:20px;padding:4px 12px}
 h1{font-size:26px;line-height:1.25;margin:32px 0 8px;letter-spacing:-.6px;color:#fff}
 p,aside{margin:2px 0;white-space:pre-wrap}
 .meta{display:flex;flex-wrap:wrap;gap:14px 54px;margin:22px 0 12px}
@@ -40,7 +44,8 @@ footer{text-align:center;border-top:1px solid #454850;padding:20px;margin-top:28
 .media audio{width:360px}
 .media summary{padding:8px 12px;background:#232428;border-radius:6px;width:fit-content}
 .activity{position:relative;padding:7px 0 7px 58px;color:#b5bac1;font-size:14px}
-.activity>span{position:absolute;left:0;width:42px;text-align:center;color:#68d8aa;font:bold 21px/21px Onest,sans-serif}
+.activity>span{position:absolute;left:0;width:42px;display:grid;place-items:center;height:21px;color:#68d8aa}
+.activity .icon{width:19px;height:19px}
 .activity.released>span{color:#f0b66b}
 .activity time{white-space:nowrap}
 @media(max-width:560px){.activity{padding-left:48px}.activity>span{width:36px}}

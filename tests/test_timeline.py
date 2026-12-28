@@ -62,6 +62,9 @@ class TimelineTests(unittest.TestCase):
         ]:
             pos = html.index(marker, pos) + len(marker)
         self.assertNotIn("<B>", html)
+        for name in ("user-round-check", "user-round-minus", "lock-keyhole"):
+            self.assertIn(f'<svg class="icon icon-{name}"', html)
+        self.assertIn("Lucide Icons and Contributors", html)
 
     def test_actions_without_messages(self):
         now = datetime.now(UTC)

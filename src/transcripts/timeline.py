@@ -3,6 +3,7 @@ from html import escape
 
 from src.database.models.activity import TicketAction
 
+from .icons import icon
 from .messages import Entry
 from .people import Person
 
@@ -21,13 +22,13 @@ def timeline(entries: dict[int, Entry], activities: list[TicketAction]):
 def action_row(action: TicketAction, people: dict[int, Person]) -> str:
     person = people.get(action.actor_id)
     name = action.actor_name or (person.name if person else f"User {action.actor_id}")
-    icon, label = {
-        "accepted": ("→", "accepted the ticket"),
-        "released": ("←", "released the ticket"),
+    symbol, label = {
+        "accepted": ("user-round-check", "accepted the ticket"),
+        "released": ("user-round-minus", "released the ticket"),
     }[action.kind]
     return (
         f'<div class="activity {action.kind} u{action.actor_id}">'
-        f'<span aria-hidden="true">{icon}</span>'
+        f'<span aria-hidden="true">{icon(symbol)}</span>'
         f'<b title="{action.actor_id}">{escape(name)}</b> {label}'
         f'<time>{utc(action.occurred_at):%H:%M:%S}</time></div>'
     )

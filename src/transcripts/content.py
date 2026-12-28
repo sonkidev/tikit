@@ -2,6 +2,7 @@ import re
 from html import escape
 from urllib.parse import urlsplit
 
+from .icons import icon
 from .media import items, preview
 from .people import Person
 
@@ -32,7 +33,7 @@ def attachment(item: dict) -> str:
     url = item.get("url") or ""
     if urlsplit(url).scheme == "https":
         name = f'<a href="{escape(url)}" rel="noreferrer noopener">{name}</a>'
-    return f'<div class="file">↧ &nbsp;{name}</div>'
+    return f'<div class="file">{icon("download")} {name}</div>'
 
 
 def body(data: dict, people: dict[int, Person], media: dict[str, str]) -> str:

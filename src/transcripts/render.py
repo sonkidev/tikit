@@ -7,6 +7,7 @@ from pathlib import Path
 from src.database.models import Ticket
 
 from .content import body, text
+from .icons import LICENSE, icon
 from .media import CDN
 from .messages import Entry
 from .people import Person
@@ -53,7 +54,7 @@ def message(
     if parent:
         original = people.get(parent.author, Person("Unknown user"))
         preview = text((parent.data.get("content") or "Message")[:100], people)
-        reply = f'<a class="reply" href="#m{parent.id}">↳ &nbsp;@{escape(original.name)} &nbsp; {preview}</a>'
+        reply = f'<a class="reply" href="#m{parent.id}">{icon("reply")} @{escape(original.name)} &nbsp; {preview}</a>'
     tag = '<span class="bot">APP</span>' if person.bot else ""
     history = ""
     if entry.versions:
@@ -105,9 +106,9 @@ def render(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: {hosts}; media-src data: {hosts}; base-uri 'none'">
 <title>Ticket #{ticket.short_id} · {title}</title>
-<style>{stylesheet()}{person_styles(people)}</style></head><body>
+<style>/*{LICENSE}*/{stylesheet()}{person_styles(people)}</style></head><body>
 <header><nav><strong>#</strong> ticket-{ticket.short_id}<em>{escape(guild)}</em>
-<span class="status">✓ &nbsp; Closed</span></nav></header>
+<span class="status">{icon("lock-keyhole")} Closed</span></nav></header>
 <main><h1>{title}</h1><p>{description}</p>
 <div class="meta"><div>Opened by{by(ticket.author_id)}</div>
 <div>Accepted by{by(ticket.moderator_id)}</div><div>Closed by{by(ticket.closed_by_id)}</div></div>
