@@ -5,6 +5,7 @@ from discord.ext import commands
 from .closing import close_ticket
 from .history import TicketHistory
 from .participants import update_participant
+from .remove import invited_members, remove_member
 from .settings import show_setup
 from .tickets import show_ticket_form
 from .views import ReviewButton
@@ -35,10 +36,9 @@ class Main(commands.Cog):
     )
     @app_commands.guild_only()
     @app_commands.describe(member="Member or moderator previously invited with /add")
-    async def remove(
-        self, interaction: discord.Interaction, member: discord.Member
-    ) -> None:
-        await update_participant(interaction, member, remove=True)
+    @app_commands.autocomplete(member=invited_members)
+    async def remove(self, interaction: discord.Interaction, member: str) -> None:
+        await remove_member(interaction, member)
 
     @close.command(name="ticket", description="Close the ticket in this channel")
     async def close_current_ticket(self, interaction: discord.Interaction) -> None:
