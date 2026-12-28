@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .closing import close_ticket
+from .history import TicketHistory
 from .settings import show_setup
 from .tickets import show_ticket_form
 from .views import AcceptTicket
@@ -45,6 +46,7 @@ class Main(commands.Cog):
 
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Main())
+    await bot.add_cog(TicketHistory())
     bot.add_dynamic_items(AcceptTicket)
 
 

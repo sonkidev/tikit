@@ -3,23 +3,13 @@ from typing import Literal, Self
 
 from beanie import Document, PydanticObjectId
 from beanie.odm.queries.update import UpdateResponse
-from pydantic import BaseModel, Field, validate_call
+from pydantic import Field, validate_call
 from pymongo import IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from ..ticket_ids import ACTIVE_STATUSES, first_available_id, random_short_id
 from .constants import DiscordId
-
-
-class Message(BaseModel):
-    ordered_message_id: int
-    discord_message_id: DiscordId
-    author_id: DiscordId
-    content: str
-    replied_to: int | None = (
-        None  # replied_to takes ordered_message_id, not discord_message_id
-    )
-    media_links: list[str] | None = None
+from .message_event import MessageEvent
 
 
 TicketStatus = Literal["Opened", "Reviewing", "Closed"]
@@ -41,7 +31,6 @@ class Ticket(Document):
     closed_by_id: DiscordId | None = None
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    message_history: list[Message] = Field(default_factory=list)
     assigned_channel_id: DiscordId | None = None
 
     class Settings:
@@ -90,9 +79,12 @@ class Ticket(Document):
     async def set_channel(self, channel_id: DiscordId) -> Self:
         return await self.update({"$set": {"assigned_channel_id": channel_id}})
 
-    @validate_call
-    async def add_message(self, message: Message) -> Self:
-        return await self.update({"$push": {"message_history": message.model_dump()}})
+    def message_history(self, message_id: DiscordId | None = None):
+        """Return a paginatable query for this ticket or one Discord message."""
+        query = {"ticket_id": self.id}
+        if message_id is not None:
+            query["discord_message_id"] = message_id
+        return MessageEvent.find(query).sort("+occurred_at", "+_id")
 
     @classmethod
     @validate_call
