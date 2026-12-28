@@ -42,6 +42,38 @@ jobs:
         env:
           TIKIT_TEST_MONGODB_URI: mongodb://127.0.0.1:${{ job.services.mongo.ports[27017] }}
         run: uv run --locked --no-sync python -m unittest discover -s tests -v
+      - name: Smoke-test container with restrictive source permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Match files created by the deployment script's umask 077.
+          chmod 600 main.py
+          find src -type d -exec chmod 700 {} +
+          find src -type f -exec chmod 600 {} +
+          docker build --tag tikit:ci .
+          docker run --rm -i --network none --entrypoint /app/.venv/bin/python tikit:ci - <<'PY'
+          import os
+          from pathlib import Path
+
+          assert os.geteuid() != 0, "Bot must run as a non-root user"
+
+          def fail(error):
+              raise error
+
+          # Walk and open all packaged source/assets, surfacing permission errors.
+          with Path("/app/main.py").open("rb") as file:
+              file.read(1)
+          for directory, _, files in os.walk("/app/src", onerror=fail):
+              for name in files:
+                  with (Path(directory) / name).open("rb") as file:
+                      file.read(1)
+
+          # Imports exercise the entrypoint and the module that failed on deploy.
+          # Importing does not invoke main() or connect to Discord or MongoDB.
+          import main
+          from src.database.models import Ticket
+          assert main.main is not None and Ticket is not None
+          PY
 
   deploy:
     name: Deploy tested main commit

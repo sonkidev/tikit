@@ -10,5 +10,8 @@ RUN uv sync --locked --no-dev --no-install-project --no-cache \
 
 COPY main.py ./
 COPY src/ ./src/
+# A deployment checkout can use umask 077. Docker preserves source modes,
+# so grant read/traverse access to the non-root bot without making code writable.
+RUN chmod -R a+rX /app/main.py /app/src
 USER tikit
 CMD ["/app/.venv/bin/python", "main.py"]
