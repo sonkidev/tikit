@@ -44,6 +44,9 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         self.close = self.enterContext(
             patch("src.cogs.main.closing.begin_close", return_value=ticket)
         )
+        self.claim_dm = self.enterContext(
+            patch("src.cogs.main.delivery.claim_dm", return_value=True)
+        )
         self.finish = self.enterContext(
             patch("src.cogs.main.delivery.finish_close", return_value=True)
         )
@@ -187,3 +190,17 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         self.finish.assert_awaited_once_with(self.ticket, 5, None)
         self.author.send.assert_not_called()
         self.channel.delete.assert_not_called()
+
+    async def test_resume_after_archive_before_dm(self):
+        self.close.return_value = None
+        self.ticket.status = "Closed"
+        self.ticket.closed_by_id = 4
+        self.ticket.archive_message_id = 123
+        self.ticket.dm_pending = True
+        with patch.object(
+            Ticket, "find_one", new_callable=AsyncMock, return_value=self.ticket
+        ):
+            await close_ticket(self.interaction)
+        self.mods.send.assert_not_called()
+        self.author.send.assert_awaited_once()
+        self.channel.delete.assert_awaited_once()

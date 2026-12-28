@@ -10,7 +10,7 @@ from pymongo import AsyncMongoClient, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from src.cogs.main.retention import confirm_deletion, purge_history
-from src.database.closure import begin_close, finish_close, reserve_archive
+from src.database.closure import begin_close, claim_dm, finish_close, reserve_archive
 from src.database.limits import TicketLimitReached
 from src.database.models import MessageEvent, ServerConfig, Ticket, __all_models__
 from src.database.ticket_ids import SHORT_ID_KEY
@@ -94,6 +94,11 @@ class MongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await finish_close(retry, 2, 7))
         closed = await Ticket.get(ticket.id)
         self.assertIsNone(closed.pending_archive_id)
+        self.assertTrue(closed.dm_pending)
+        self.assertEqual(
+            sum(await asyncio.gather(claim_dm(closed), claim_dm(closed))), 1
+        )
+        self.assertFalse((await Ticket.get(ticket.id)).dm_pending)
         self.assertEqual(
             (closed.status, closed.closed_by_id, closed.archive_message_id),
             ("Closed", 2, 7),

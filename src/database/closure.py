@@ -66,9 +66,24 @@ async def finish_close(ticket: Ticket, actor_id: int, archive_id: int | None) ->
             "closed_at": ticket.closing_since,
             "closed_by_id": actor_id,
             "archive_message_id": archive_id,
+            "dm_pending": True,
         }
     result = await Ticket.get_pymongo_collection().update_one(
         attempt(ticket),
         {"$set": fields, "$unset": unset},
+    )
+    return bool(result.matched_count)
+
+
+async def claim_dm(ticket: Ticket) -> bool:
+    """Claim one best-effort attempt, including after a restart."""
+    result = await Ticket.get_pymongo_collection().update_one(
+        {
+            "_id": ticket.id,
+            "guild_id": ticket.guild_id,
+            "status": "Closed",
+            "dm_pending": True,
+        },
+        {"$set": {"dm_pending": False}},
     )
     return bool(result.matched_count)

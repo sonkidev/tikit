@@ -5,7 +5,7 @@ from io import BytesIO
 import discord
 from aiohttp import ClientError
 
-from src.database.closure import finish_close, reserve_archive
+from src.database.closure import claim_dm, finish_close, reserve_archive
 from src.database.models import Ticket
 from src.transcripts import export_ticket
 
@@ -82,18 +82,39 @@ async def deliver_transcript(
         await finish_close(ticket, actor_id, None)
         return False, False
 
+    return True, await send_author_copy(
+        ticket, channel.guild, client, actor_id, dm_copy
+    )
+
+
+async def send_author_copy(
+    ticket: Ticket,
+    guild: discord.Guild,
+    client: discord.Client,
+    closer_id: int,
+    dm_copy: discord.File | None = None,
+) -> bool:
+    # On restart, regenerate from the closed snapshot. Claim immediately before
+    # sending so concurrent retries cannot both DM the author.
     try:
-        author = channel.guild.get_member(ticket.author_id) or await client.fetch_user(
+        if dm_copy is None:
+            dm_copy = await export_ticket(ticket, guild)
+        author = guild.get_member(ticket.author_id) or await client.fetch_user(
             ticket.author_id
         )
+        if not await claim_dm(ticket):
+            return True
         await author.send(
-            view=TicketClosed(ticket.short_id, actor_id, dm_copy),
+            view=TicketClosed(ticket.short_id, closer_id, dm_copy),
             file=dm_copy,
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        return True, True
-    except (discord.HTTPException, ClientError, OSError, TimeoutError):
+        return True
+    except (discord.HTTPException, ClientError, OSError, TimeoutError, ValueError):
         logger.warning(
             "Could not DM transcript for ticket %s", ticket.id, exc_info=True
         )
-        return True, False
+        return False
+    finally:
+        if dm_copy is not None:
+            dm_copy.close()

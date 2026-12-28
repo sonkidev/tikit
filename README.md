@@ -87,11 +87,11 @@ The Discord-style HTML export includes the original request, who accepted and cl
 > [!IMPORTANT]
 > Transcripts include edits and deleted messages captured while Tikit was online. Tell members what is recorded and restrict access to the moderators’ channel. The ticket author also receives a copy.
 
-If the author’s DMs are closed, the moderator copy remains available. Tikit only deletes the channel after the moderator archive succeeds.
+Tikit requires a confirmed moderator archive before deleting the ticket channel. The author’s DM is **best effort**. If the bot stops after archiving but before claiming the DM, retrying `/close ticket` resumes that step. Tikit claims a single send attempt to avoid duplicates. If Discord rejects the DM or the bot stops during that attempt, the author can use `/export` while the record is retained.
 
 ### Retrying a failed closure
 
-Tikit reserves the ticket number and user slot while the ticket is in `Closing`. If the upload fails, fix the channel permissions or delivery issue and run `/close ticket` again. A retry reuses the pending archive message when available. After a bot crash, allow five minutes for the previous attempt to expire. If only the channel deletion failed, retrying skips the archive and DM.
+Tikit reserves the ticket number and user slot while the ticket is in `Closing`. If the upload fails, fix the channel permissions or delivery issue and run `/close ticket` again. A retry reuses the pending archive message when available. After a bot crash, allow five minutes for the previous attempt to expire. If only the channel deletion failed, retrying skips completed steps.
 
 ## Database maintenance
 

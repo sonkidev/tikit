@@ -40,6 +40,7 @@ class Ticket(Document):
     pending_archive_id: DiscordId | None = None
     pending_channel_id: DiscordId | None = None
     archive_message_id: DiscordId | None = None
+    dm_pending: bool = False
     channel_deleted_at: datetime | None = None
     closed_at: datetime | None = None
     closed_by_id: DiscordId | None = None

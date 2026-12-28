@@ -7,7 +7,7 @@ from pymongo.errors import PyMongoError
 from src.database.closure import begin_close
 from src.database.models import Ticket
 
-from .delivery import deliver_transcript
+from .delivery import deliver_transcript, send_author_copy
 from .history import history_lock
 from .moderation import review_lock
 from .retention import confirm_deletion
@@ -63,7 +63,12 @@ async def close_ticket(interaction: discord.Interaction) -> None:
             await interaction.edit_original_response(view=TicketNotice(ticket))
             return
         message = f"Ticket #{ticket.short_id} closed."
-        if ticket.status != "Closed":
+        dm_sent = True
+        if ticket.status == "Closed" and ticket.dm_pending and ticket.closed_by_id:
+            dm_sent = await send_author_copy(
+                ticket, guild, interaction.client, ticket.closed_by_id
+            )
+        elif ticket.status != "Closed":
             delivered, dm_sent = await deliver_transcript(
                 ticket, channel, interaction.client, actor_id
             )
@@ -75,10 +80,8 @@ async def close_ticket(interaction: discord.Interaction) -> None:
                     )
                 )
                 return
-            if not dm_sent:
-                message += (
-                    " Archived for moderators, but the author's DMs were unavailable."
-                )
+        if not dm_sent:
+            message += " Author DM unavailable. The author can use /export."
     except (PyMongoError, ValidationError):
         logger.exception("Could not confirm closure in channel %s", channel.id)
         await interaction.edit_original_response(
