@@ -6,3 +6,7 @@
 !src/
 !src/**/
 !src/**/*.py
+
+!src/transcripts/assets/*.woff2
+!src/transcripts/assets/chat.css
+!src/transcripts/assets/OFL.txt

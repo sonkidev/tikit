@@ -4,6 +4,7 @@ import discord
 def snapshot(message: discord.Message) -> dict:
     reference = message.reference
     return {
+        "author_name": getattr(message.author, "display_name", None),
         "content": message.content,
         "attachments": [
             {"id": str(a.id), "filename": a.filename, "url": a.url, "size": a.size}

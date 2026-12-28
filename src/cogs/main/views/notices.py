@@ -1,4 +1,4 @@
-from discord import ui
+from discord import File, ui
 
 from ..constants import ACCENT_SIDEBAR_COLOR
 
@@ -21,3 +21,9 @@ class ServerNotConfigured(TicketNotice):
 class TicketCreated(TicketNotice):
     def __init__(self, channel_id: int) -> None:
         super().__init__(f"Your ticket was created in <#{channel_id}>.")
+
+
+class TicketClosed(TicketNotice):
+    def __init__(self, short_id: str, closed_by_id: int, transcript: File) -> None:
+        super().__init__(f"Ticket #{short_id} was closed by <@{closed_by_id}>.")
+        self.add_item(ui.File(transcript))

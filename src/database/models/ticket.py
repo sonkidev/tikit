@@ -28,6 +28,7 @@ class Ticket(Document):
     short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9a-z]{4}$")
     author_id: DiscordId
     moderator_id: DiscordId | None = None
+    closed_at: datetime | None = None
     closed_by_id: DiscordId | None = None
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -121,7 +122,13 @@ class Ticket(Document):
                 ],
             }
         ).update(
-            {"$set": {"status": "Closed", "closed_by_id": actor_id}},
+            {
+                "$set": {
+                    "status": "Closed",
+                    "closed_by_id": actor_id,
+                    "closed_at": datetime.now(UTC),
+                }
+            },
             response_type=UpdateResponse.NEW_DOCUMENT,
         )
 

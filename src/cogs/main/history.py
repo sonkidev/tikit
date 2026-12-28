@@ -7,21 +7,23 @@ from discord.ext import commands
 
 from src.database.models import MessageEvent, Ticket
 
-
 from .message_data import edit_data, snapshot
+
+_locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
+
+
+def history_lock(channel_id: int) -> asyncio.Lock:
+    """Drain in-flight writes before taking a ticket's closing snapshot."""
+    return _locks.setdefault(channel_id, asyncio.Lock())
 
 
 class TicketHistory(commands.Cog):
-    def __init__(self) -> None:
-        # Serialize events only within the same channel, including rapid edits.
-        self.locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
-
     async def record(
         self, guild_id: int | None, channel_id: int, events: list[dict]
     ) -> None:
         if guild_id is None or not events:
             return
-        async with self.locks.setdefault(channel_id, asyncio.Lock()):
+        async with history_lock(channel_id):
             ticket = await Ticket.get_pymongo_collection().find_one(
                 {"guild_id": guild_id, "assigned_channel_id": channel_id},
                 {"_id": 1},
