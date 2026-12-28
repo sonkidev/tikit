@@ -6,7 +6,7 @@ from .closing import close_ticket
 from .history import TicketHistory
 from .settings import show_setup
 from .tickets import show_ticket_form
-from .views import AcceptTicket
+from .views import ReviewButton
 
 
 class Main(commands.Cog):
@@ -47,8 +47,8 @@ class Main(commands.Cog):
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Main())
     await bot.add_cog(TicketHistory())
-    bot.add_dynamic_items(AcceptTicket)
+    bot.add_dynamic_items(ReviewButton)
 
 
 async def teardown(bot: commands.Bot) -> None:
-    bot.remove_dynamic_items(AcceptTicket)
+    bot.remove_dynamic_items(ReviewButton)
