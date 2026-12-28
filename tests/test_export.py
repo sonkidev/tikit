@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 from types import SimpleNamespace as Item
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from beanie import PydanticObjectId
 
@@ -22,7 +22,27 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
         self.find = self.enterContext(patch.object(Ticket, "find"))
         self.results = AsyncMock(return_value=[])
         self.find.return_value.limit.return_value.to_list = self.results
+        self.recheck = self.enterContext(
+            patch.object(Ticket, "find_one", new_callable=AsyncMock)
+        )
         self.export = self.enterContext(patch("src.cogs.main.export.export_ticket"))
+
+        self.export.return_value = Mock()
+
+    async def test_access_revoked_during_render(self):
+        ticket = Item(id=PydanticObjectId())
+        self.results.return_value = [ticket]
+        self.recheck.return_value = None
+        await send_export(self.interaction, "kp2c")
+        self.export.assert_awaited_once()
+        query = self.recheck.await_args.args[0]
+        self.assertEqual(query["_id"], ticket.id)
+        self.assertEqual(query["guild_id"], 1)
+        self.assertEqual(query["$or"], [{"author_id": 2}, {"moderator_id": 2}])
+        self.assertNotIn(
+            "attachments", self.interaction.edit_original_response.await_args.kwargs
+        )
+        self.export.return_value.close.assert_called_once()
 
     async def test_reused_number_requires_selection(self):
         self.results.return_value = [object(), object()]
@@ -58,7 +78,7 @@ class ExportTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_owner_download_is_private_and_guild_scoped(self):
         self.interaction.user.id = 9
-        ticket = object()
+        ticket = Item(id=PydanticObjectId())
         self.results.return_value = [ticket]
         await send_export(self.interaction, "kp2c")
         query = self.find.call_args.args[0]

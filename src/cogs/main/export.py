@@ -10,6 +10,7 @@ from pymongo.errors import PyMongoError
 from src.database.models import Ticket
 from src.transcripts import export_ticket
 
+from .moderation import review_lock
 from .views import TicketNotice
 
 logger = logging.getLogger(__name__)
@@ -83,9 +84,18 @@ async def send_export(interaction: discord.Interaction, number: str) -> None:
         elif len(tickets) > 1:
             message = "Multiple tickets share this ID. Choose one from the suggestions."
         else:
-            archive = await export_ticket(tickets[0], guild)
-            await interaction.edit_original_response(attachments=[archive])
-            return
+            ticket = tickets[0]
+            assert ticket.id is not None
+            archive = await export_ticket(ticket, guild)
+            try:
+                async with review_lock(ticket.id):
+                    access = visible_tickets(guild, interaction.user.id)
+                    if await Ticket.find_one({**access, "_id": ticket.id}) is not None:
+                        await interaction.edit_original_response(attachments=[archive])
+                        return
+                    message = "You no longer have access to this ticket."
+            finally:
+                archive.close()
     except Exception:
         logger.exception("Could not export ticket in guild %s", guild.id)
         message = "Could not export this ticket. Please try again later."
