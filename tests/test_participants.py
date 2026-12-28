@@ -6,7 +6,7 @@ import discord
 from beanie import PydanticObjectId
 from pymongo.errors import PyMongoError
 
-from src.cogs.main.participants import invite
+from src.cogs.main.participants import change_participant
 from src.database.models import Ticket
 from src.database.models.activity import TicketAction
 from src.transcripts.timeline import action_row
@@ -41,7 +41,7 @@ class ParticipantTests(unittest.IsolatedAsyncioTestCase):
         self.db.update_one = AsyncMock(return_value=Item(matched_count=1))
 
     async def test_invite(self):
-        await invite(self.channel, self.actor, self.target)
+        await change_participant(self.channel, self.actor, self.target)
         overwrite = self.channel.set_permissions.await_args.kwargs["overwrite"]
         self.assertTrue(
             overwrite.view_channel
@@ -72,26 +72,26 @@ class ParticipantTests(unittest.IsolatedAsyncioTestCase):
             ("author_id", 3),
         ]:
             with self.subTest(field=field), patch.object(self.ticket, field, value):
-                await invite(self.channel, self.actor, self.target)
+                await change_participant(self.channel, self.actor, self.target)
         for field, value in [("id", 2), ("bot", True), ("guild", Mock(id=6))]:
             with self.subTest(field=field), patch.object(self.target, field, value):
-                await invite(self.channel, self.actor, self.target)
+                await change_participant(self.channel, self.actor, self.target)
         self.db.find_one.return_value = None
-        await invite(self.channel, self.actor, self.target)
+        await change_participant(self.channel, self.actor, self.target)
         self.db.update_one.assert_not_called()
         self.channel.set_permissions.assert_not_called()
 
     async def test_failed_save_restores_permissions(self):
         self.db.update_one.side_effect = PyMongoError("unavailable")
         with self.assertRaises(PyMongoError):
-            await invite(self.channel, self.actor, self.target)
+            await change_participant(self.channel, self.actor, self.target)
         self.assertIs(
             self.channel.set_permissions.await_args.kwargs["overwrite"], self.previous
         )
 
     async def test_ticket_changed(self):
         self.db.update_one.return_value.matched_count = 0
-        await invite(self.channel, self.actor, self.target)
+        await change_participant(self.channel, self.actor, self.target)
         self.assertIs(
             self.channel.set_permissions.await_args.kwargs["overwrite"], self.previous
         )
@@ -101,5 +101,45 @@ class ParticipantTests(unittest.IsolatedAsyncioTestCase):
             Mock(status=403, reason="Forbidden"), "Denied"
         )
         with self.assertRaises(discord.Forbidden):
-            await invite(self.channel, self.actor, self.target)
+            await change_participant(self.channel, self.actor, self.target)
         self.db.update_one.assert_not_called()
+
+    async def remove(self):
+        return await change_participant(
+            self.channel, self.actor, self.target, remove=True
+        )
+
+    async def test_remove(self):
+        self.ticket.participant_ids = [3]
+        await self.remove()
+        access = self.channel.set_permissions.await_args.kwargs["overwrite"]
+        self.assertIs(access.view_channel, False)
+        self.assertIs(access.manage_messages, False)
+        scope, update = self.db.update_one.await_args.args
+        self.assertEqual(scope["participant_ids"], 3)
+        self.assertEqual(update["$pull"], {"participant_ids": 3})
+        event = TicketAction.model_validate(update["$push"]["activities"])
+        html = action_row(event, {})
+        self.assertIn("Alex</b> removed", html)
+        self.assertIn("Kai &lt;Test&gt;</strong> from the ticket", html)
+        self.assertIn("icon-user-round-x", html)
+
+    async def test_remove_rejections(self):
+        await self.remove()
+        self.ticket.participant_ids = [2, 3, 4]
+        for uid in (2, 4):
+            with patch.object(self.target, "id", uid):
+                await self.remove()
+        with patch.object(self.ticket, "moderator_id", 7):
+            await self.remove()
+        self.channel.set_permissions.assert_not_called()
+        self.db.update_one.assert_not_called()
+
+    async def test_remove_rollback(self):
+        self.ticket.participant_ids = [3]
+        self.previous.view_channel = True
+        self.db.update_one.return_value.matched_count = 0
+        await self.remove()
+        self.assertIs(
+            self.channel.set_permissions.await_args.kwargs["overwrite"], self.previous
+        )

@@ -15,8 +15,12 @@ from .views import TicketNotice
 logger = logging.getLogger(__name__)
 
 
-async def invite(
-    channel: discord.TextChannel, actor: discord.Member, member: discord.Member
+async def change_participant(
+    channel: discord.TextChannel,
+    actor: discord.Member,
+    member: discord.Member,
+    *,
+    remove: bool = False,
 ) -> str:
     scope = {"guild_id": channel.guild.id, "assigned_channel_id": channel.id}
     identity = await Ticket.get_pymongo_collection().find_one(scope, {"_id": 1})
@@ -29,34 +33,43 @@ async def invite(
             or ticket.status != "Reviewing"
             or ticket.moderator_id != actor.id
         ):
-            return "Only the moderator reviewing this ticket can add members."
-        return await grant_access(ticket, channel, actor, member)
+            return "Only the moderator reviewing this ticket can manage participants."
+        return await change_access(ticket, channel, actor, member, remove=remove)
 
 
-async def grant_access(
+async def change_access(
     ticket: Ticket,
     channel: discord.TextChannel,
     actor: discord.Member,
     member: discord.Member,
+    *,
+    remove: bool,
 ) -> str:
     if member.bot or member.guild.id != channel.guild.id:
-        return "Choose a member of this server. Bots cannot be added."
-    if member.id in (actor.id, ticket.author_id) or member.id in ticket.participant_ids:
+        return "Choose a non-bot member of this server."
+    protected = member.id in (actor.id, ticket.author_id)
+    invited = member.id in ticket.participant_ids
+    if remove and (protected or not invited):
+        return "You can only remove other members invited with /add."
+    if not remove and (protected or invited):
         return "This member is already in the ticket."
 
     previous = channel.overwrites_for(member)
     access = discord.PermissionOverwrite.from_pair(*previous.pair())
-    access.update(view_channel=True, send_messages=True, read_message_history=True)
+    if remove:
+        access.update(view_channel=False, send_messages=None, read_message_history=None)
+    else:
+        access.update(view_channel=True, send_messages=True, read_message_history=True)
     await channel.set_permissions(
         member,
         overwrite=access,
-        reason=f"Added by {actor.id} to ticket #{ticket.short_id}",
+        reason=f"{actor.id} {'removed' if remove else 'added'} a participant in #{ticket.short_id}",
     )
 
     # Recheck the assignment after Discord responds. Record both changes together.
     try:
         event = TicketAction(
-            kind="added",
+            kind="removed" if remove else "added",
             actor_id=actor.id,
             actor_name=actor.display_name,
             target_id=member.id,
@@ -69,20 +82,22 @@ async def grant_access(
                 "_id": ticket.id,
                 "status": "Reviewing",
                 "moderator_id": actor.id,
-                "participant_ids": {"$ne": member.id},
+                "participant_ids": member.id if remove else {"$ne": member.id},
             },
             {
-                "$addToSet": {"participant_ids": member.id},
+                ("$pull" if remove else "$addToSet"): {"participant_ids": member.id},
                 "$push": {"activities": event.model_dump()},
             },
         )
         if result.matched_count:
+            if remove:
+                return f"Removed <@{member.id}> from ticket #{ticket.short_id}."
             return f"Added <@{member.id}> to ticket #{ticket.short_id}."
     except (PyMongoError, ValidationError):
         await restore_access(channel, member, previous)
         raise
     await restore_access(channel, member, previous)
-    return "The ticket changed while adding this member. Please try again."
+    return "The ticket changed while updating access. Please try again."
 
 
 async def restore_access(
@@ -93,12 +108,12 @@ async def restore_access(
     await channel.set_permissions(
         member,
         overwrite=None if previous.is_empty() else previous,
-        reason="Ticket invitation was not saved",
+        reason="Ticket access change was not saved",
     )
 
 
-async def add_participant(
-    interaction: discord.Interaction, member: discord.Member
+async def update_participant(
+    interaction: discord.Interaction, member: discord.Member, *, remove: bool
 ) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
     channel = interaction.channel
@@ -110,7 +125,9 @@ async def add_participant(
     else:
         try:
             async with history_lock(channel.id):
-                message = await invite(channel, actor, member)
+                message = await change_participant(
+                    channel, actor, member, remove=remove
+                )
         except (
             discord.HTTPException,
             ClientError,
@@ -118,7 +135,7 @@ async def add_participant(
             PyMongoError,
             ValidationError,
         ):
-            logger.exception("Invitation failed in ticket channel %s", channel.id)
+            logger.exception("Access change failed in ticket channel %s", channel.id)
             message = "Could not confirm access. Ask an admin to check the channel permissions."
     await interaction.edit_original_response(
         view=TicketNotice(message), allowed_mentions=discord.AllowedMentions.none()

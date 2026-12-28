@@ -22,13 +22,16 @@ def timeline(entries: dict[int, Entry], activities: list[TicketAction]):
 def action_row(action: TicketAction, people: dict[int, Person]) -> str:
     person = people.get(action.actor_id)
     name = action.actor_name or (person.name if person else f"User {action.actor_id}")
-    if action.kind == "added":
+    if action.kind in ("added", "removed"):
         target = people.get(action.target_id)
         display = action.target_name or (
             target.name if target else f"User {action.target_id}"
         )
-        symbol = "user-round-plus"
-        label = f'added <strong title="{action.target_id}">{escape(display)}</strong> to the ticket'
+        member = f'<strong title="{action.target_id}">{escape(display)}</strong>'
+        if action.kind == "removed":
+            symbol, label = "user-round-x", f"removed {member} from the ticket"
+        else:
+            symbol, label = "user-round-plus", f"added {member} to the ticket"
     else:
         symbol, label = {
             "accepted": ("user-round-check", "accepted the ticket"),
