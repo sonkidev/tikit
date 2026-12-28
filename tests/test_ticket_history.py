@@ -80,7 +80,8 @@ class HistoryTests(unittest.IsolatedAsyncioTestCase):
         self.find.return_value = None
         await self.history.on_message(self.message)
         self.find.assert_awaited_once_with(
-            {"guild_id": 1, "assigned_channel_id": 2}, {"_id": 1}
+            {"guild_id": 1, "assigned_channel_id": 2, "status": {"$ne": "Closed"}},
+            {"_id": 1},
         )
         self.message.guild = None
         await self.history.on_message(self.message)

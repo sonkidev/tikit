@@ -7,6 +7,7 @@ from .export import send_export, ticket_choices
 from .history import TicketHistory
 from .participants import update_participant
 from .remove import invited_members, remove_member
+from .retention import Retention
 from .settings import show_setup
 from .tickets import show_ticket_form
 from .views import ReviewButton
@@ -79,6 +80,7 @@ class Main(commands.Cog):
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(Main())
     await bot.add_cog(TicketHistory())
+    await bot.add_cog(Retention())
     bot.add_dynamic_items(ReviewButton)
 
 

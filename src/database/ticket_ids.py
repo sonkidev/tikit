@@ -6,12 +6,13 @@ from pymongo.asynchronous.collection import AsyncCollection
 
 ALPHABET = digits + ascii_lowercase
 ID_LENGTH = 4
-ACTIVE_STATUSES = ["Opened", "Reviewing"]
+ACTIVE_STATUSES = ["Opened", "Reviewing", "Closing"]
 
 
 SHORT_ID_KEY = {"guild_id": 1, "short_id": 1}
 SHORT_ID_INDEX = IndexModel(
     list(SHORT_ID_KEY.items()),
+    name="active_ticket_number_v2",
     unique=True,
     partialFilterExpression={
         "status": {"$in": ACTIVE_STATUSES},

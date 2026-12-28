@@ -10,6 +10,7 @@ from src.database.models import Ticket
 
 from ..constants import ACCENT_SIDEBAR_COLOR
 from ..moderation import change_review, review_lock
+from ..privacy import moderator_target
 from .notices import TicketNotice
 from .tickets import TicketInfo
 
@@ -58,6 +59,10 @@ class ReviewButton(
         await interaction.edit_original_response(view=TicketNotice(message))
 
     async def update_review(self, interaction: discord.Interaction) -> str:
+        if not interaction.guild or not await moderator_target(
+            interaction.guild, interaction.channel_id
+        ):
+            return "The moderator channel is unavailable or no longer private."
         result = await change_review(interaction, self.ticket_id, release=self.release)
         if isinstance(result, str):
             return result
@@ -81,7 +86,12 @@ class ReviewButton(
                     "Cannot update ticket message %s", message.id
                 )
                 if message is interaction.message:
-                    await message.channel.send(
+                    target = await moderator_target(
+                        channel.guild, interaction.channel_id
+                    )
+                    if target is None:
+                        continue
+                    await target.send(
                         view=notification,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )

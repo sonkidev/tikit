@@ -1,70 +1,99 @@
+import asyncio
 import logging
 from io import BytesIO
 
 import discord
 from aiohttp import ClientError
-from pydantic import ValidationError
-from pymongo.errors import PyMongoError
 
-from src.database.models import ServerConfig, Ticket
+from src.database.closure import finish_close, reserve_archive
+from src.database.models import Ticket
 from src.transcripts import export_ticket
 
-from .views import TicketClosed
+from .privacy import moderator_target
+from .views import TicketClosed, TicketNotice
 
 logger = logging.getLogger(__name__)
 
 
-async def deliver_transcript(
-    ticket: Ticket, channel: discord.TextChannel, client: discord.Client
-) -> tuple[bool, bool]:
-    """Return delivery status for the moderator channel and the author's DMs."""
+async def archive_message(
+    ticket: Ticket, target: discord.TextChannel
+) -> discord.Message | None:
+    # Persist the destination before uploading. On an ambiguous HTTP or DB
+    # failure, retry by replacing the attachment on the same bot message.
+    if ticket.pending_archive_id and ticket.pending_channel_id == target.id:
+        try:
+            return await target.fetch_message(ticket.pending_archive_id)
+        except discord.NotFound:
+            pass
+    message = await target.send(
+        view=TicketNotice(f"Archive pending for ticket #{ticket.short_id}."),
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    if await reserve_archive(ticket, target.id, message.id):
+        return message
+    return None
+
+
+async def archive_ticket(
+    ticket: Ticket, channel: discord.TextChannel, actor_id: int
+) -> discord.File | None:
     guild = channel.guild
     if ticket.guild_id != guild.id or ticket.assigned_channel_id != channel.id:
         raise ValueError("Ticket does not belong to this channel")
-    if ticket.closed_by_id is None:
-        raise ValueError("Missing ticket closer")
-
-    archive = await export_ticket(ticket, guild)
-    # discord.py consumes the upload stream on send. Each recipient needs its own.
+    # Only the exported snapshot is marked closed before Discord confirms receipt.
+    snapshot = ticket.model_copy(
+        update={
+            "closed_at": ticket.closing_since,
+            "closed_by_id": actor_id,
+            "status": "Closed",
+        }
+    )
+    archive = await export_ticket(snapshot, guild)
+    target = await moderator_target(guild)
+    if target is None or target.id == channel.id:
+        return None
+    message = await archive_message(ticket, target)
+    if message is None or await moderator_target(guild, target.id) is None:
+        return None
     dm_copy = discord.File(BytesIO(archive.fp.read()), filename=archive.filename)
     archive.reset()
-    dm_sent = False
+    receipt = await message.edit(
+        view=TicketClosed(ticket.short_id, actor_id, archive),
+        attachments=[archive],
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    if not any(item.filename == archive.filename for item in receipt.attachments):
+        raise RuntimeError("Discord did not confirm the transcript attachment")
+    if not await finish_close(ticket, actor_id, receipt.id):
+        raise RuntimeError("Lost ownership of the close attempt")
+    return dm_copy
+
+
+async def deliver_transcript(
+    ticket: Ticket, channel: discord.TextChannel, client: discord.Client, actor_id: int
+) -> tuple[bool, bool]:
     try:
-        author = guild.get_member(ticket.author_id) or await client.fetch_user(
+        async with asyncio.timeout(240):
+            dm_copy = await archive_ticket(ticket, channel, actor_id)
+    except Exception:
+        logger.exception("Could not archive ticket %s", ticket.id)
+        dm_copy = None
+    if dm_copy is None:
+        await finish_close(ticket, actor_id, None)
+        return False, False
+
+    try:
+        author = channel.guild.get_member(ticket.author_id) or await client.fetch_user(
             ticket.author_id
         )
         await author.send(
-            view=TicketClosed(ticket.short_id, ticket.closed_by_id, dm_copy),
+            view=TicketClosed(ticket.short_id, actor_id, dm_copy),
             file=dm_copy,
             allowed_mentions=discord.AllowedMentions.none(),
         )
-        dm_sent = True
+        return True, True
     except (discord.HTTPException, ClientError, OSError, TimeoutError):
         logger.warning(
             "Could not DM transcript for ticket %s", ticket.id, exc_info=True
         )
-
-    try:
-        config = await ServerConfig.find_one({"guild_id": guild.id})
-        if not config or not config.moderator_channel_id:
-            return False, dm_sent
-        target = guild.get_channel(config.moderator_channel_id)
-        if not isinstance(target, discord.TextChannel) or target.id == channel.id:
-            return False, dm_sent
-        await target.send(
-            view=TicketClosed(
-                ticket.short_id, ticket.closed_by_id, archive, dm_failed=not dm_sent
-            ),
-            file=archive,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-        return True, dm_sent
-    except (
-        discord.HTTPException,
-        OSError,
-        TimeoutError,
-        PyMongoError,
-        ValidationError,
-    ):
-        logger.exception("Moderator delivery failed for ticket %s", ticket.id)
-        return False, dm_sent
+        return True, False

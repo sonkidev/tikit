@@ -25,7 +25,11 @@ class TicketHistory(commands.Cog):
             return
         async with history_lock(channel_id):
             ticket = await Ticket.get_pymongo_collection().find_one(
-                {"guild_id": guild_id, "assigned_channel_id": channel_id},
+                {
+                    "guild_id": guild_id,
+                    "assigned_channel_id": channel_id,
+                    "status": {"$ne": "Closed"},
+                },
                 {"_id": 1},
             )
             if ticket is None:

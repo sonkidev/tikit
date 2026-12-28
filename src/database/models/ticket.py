@@ -6,8 +6,8 @@ from beanie.odm.queries.update import UpdateResponse
 from pydantic import Field, validate_call
 from pymongo.errors import DuplicateKeyError
 
+from ..limits import SLOT_INDEX, SLOT_KEY, available_slot
 from ..ticket_ids import (
-    ACTIVE_STATUSES,
     SHORT_ID_INDEX,
     SHORT_ID_KEY,
     first_available_id,
@@ -18,7 +18,7 @@ from .constants import DiscordId
 from .message_event import MessageEvent
 
 
-TicketStatus = Literal["Opened", "Reviewing", "Closed"]
+TicketStatus = Literal["Opened", "Reviewing", "Closing", "Closed"]
 
 
 TITLE_LIMIT = 100
@@ -34,6 +34,12 @@ class Ticket(Document):
     short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9a-z]{4}$")
     author_id: DiscordId
     moderator_id: DiscordId | None = None
+    user_slot: int | None = None
+    closing_since: datetime | None = None
+    close_token: PydanticObjectId | None = None
+    pending_archive_id: DiscordId | None = None
+    pending_channel_id: DiscordId | None = None
+    archive_message_id: DiscordId | None = None
     closed_at: datetime | None = None
     closed_by_id: DiscordId | None = None
     status: TicketStatus = "Opened"
@@ -44,11 +50,23 @@ class Ticket(Document):
 
     class Settings:
         validate_on_save = True
-        indexes = ["author_id", "assigned_channel_id", SHORT_ID_INDEX]
+        indexes = [
+            "author_id",
+            "assigned_channel_id",
+            SHORT_ID_INDEX,
+            SLOT_INDEX,
+            "closed_at",
+        ]
 
     @classmethod
     async def create_ticket(
-        cls, guild_id: DiscordId, author_id: DiscordId, title: str, description: str
+        cls,
+        guild_id: DiscordId,
+        author_id: DiscordId,
+        title: str,
+        description: str,
+        *,
+        limit: int = 0,
     ) -> Self:
         ticket = cls(
             guild_id=guild_id,
@@ -58,10 +76,17 @@ class Ticket(Document):
         )
         collisions = 0
         while True:
+            if limit:
+                ticket.user_slot = await available_slot(
+                    cls.get_pymongo_collection(), guild_id, author_id, limit
+                )
             try:
                 return await ticket.insert()
             except DuplicateKeyError as error:
-                if (error.details or {}).get("keyPattern") != SHORT_ID_KEY:
+                key = (error.details or {}).get("keyPattern")
+                if limit and key == SLOT_KEY:
+                    continue
+                if key != SHORT_ID_KEY:
                     raise
             collisions += 1
             ticket.short_id = (
@@ -101,33 +126,6 @@ class Ticket(Document):
             }
         ).update(
             review_update("accepted", moderator_id, actor_name),
-            response_type=UpdateResponse.NEW_DOCUMENT,
-        )
-
-    @classmethod
-    @validate_call
-    async def close_ticket(
-        cls, guild_id: DiscordId, channel_id: DiscordId, actor_id: DiscordId
-    ) -> Self | None:
-        """Only the author or assigned reviewer can close an active ticket."""
-        return await cls.find_one(
-            {
-                "guild_id": guild_id,
-                "assigned_channel_id": channel_id,
-                "status": {"$in": ACTIVE_STATUSES},
-                "$or": [
-                    {"author_id": actor_id},
-                    {"status": "Reviewing", "moderator_id": actor_id},
-                ],
-            }
-        ).update(
-            {
-                "$set": {
-                    "status": "Closed",
-                    "closed_by_id": actor_id,
-                    "closed_at": datetime.now(UTC),
-                }
-            },
             response_type=UpdateResponse.NEW_DOCUMENT,
         )
 

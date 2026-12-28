@@ -20,7 +20,7 @@ Self-hosted support tickets for Discord. Open a private channel, bring in a mode
 3. **Bring someone in.** The assigned moderator can invite another member or moderator without transferring the ticket.
 4. **Close and archive.** Tikit posts the transcript in the moderators’ channel, sends a copy to the author by DM, and deletes the ticket channel.
 
-Each server has its own pool of four-character ticket IDs, such as `kp2c`. Members can have multiple tickets open at once.
+Each server has its own pool of four-character ticket IDs, such as `kp2c`. By default, members can have multiple tickets open at once.
 
 ## Quick start
 
@@ -46,6 +46,8 @@ Fill in any missing values from [`.env.example`](.env.example).
 | `MONGODB_USERNAME` | Application user, defaults to `tikit`. The name `root` is reserved. |
 | `MONGODB_PASS` | Password for the application user |
 | `MONGO_INITDB_ROOT_PASSWORD` | Separate password for the MongoDB administrator |
+| `MAX_OPEN_TICKETS` | Active tickets per member per server. `0` allows unlimited tickets. |
+| `HISTORY_RETENTION_DAYS` | Days to keep archived tickets in MongoDB. `0` disables automatic deletion. |
 
 Run `openssl rand -hex 32` twice to generate independent passwords. Keep `.env` private.
 
@@ -60,6 +62,8 @@ Compose connects the bot to `mongodb:27017` on its internal network. It leaves t
 ### 3. Configure your server
 
 As the **server owner**, run `/setup`. Choose a ticket category, a private text channel for moderator notifications and transcripts, and up to 25 moderators. Click **Save settings**. Only the owner can change these settings.
+
+Deny **View Channel** to `@everyone` in the moderator channel. Give access to Tikit and all selected moderators. Tikit checks for other viewers, including access granted through roles. Server owners and administrators always have access. The bot needs **Read Message History**, **Send Messages**, and **Attach Files**. If Tikit cannot verify membership or permissions, it blocks delivery.
 
 Try `/create ticket` and check that the moderators’ channel receives an **Accept ticket** button.
 
@@ -85,7 +89,15 @@ The Discord-style HTML export includes the original request, who accepted and cl
 
 If the author’s DMs are closed, the moderator copy remains available. Tikit only deletes the channel after the moderator archive succeeds.
 
+### Retrying a failed closure
+
+Tikit reserves the ticket number and user slot while the ticket is in `Closing`. If the upload fails, fix the channel permissions or delivery issue and run `/close ticket` again. A retry reuses the pending archive message when available. After a bot crash, allow five minutes for the previous attempt to expire. If only the channel deletion failed, retrying skips the archive and DM.
+
 ## Database maintenance
+
+Run a single bot instance for each server. Access changes and closure share an in-process lock.
+
+With `HISTORY_RETENTION_DAYS` set to a positive value, Tikit checks for expired tickets at startup and hourly. It permanently removes the ticket, its messages and activity, and its server configuration reference. Only closed tickets with a confirmed Discord archive ID qualify. Older records without a receipt are preserved. Discord copies remain available until deleted separately. Expired tickets disappear from `/export`.
 
 `docker compose down` stops the services and preserves the `mongo_data` volume. MongoDB creates users only when it first starts with an empty volume. To rotate credentials, update the passwords in MongoDB and in `.env`.
 
@@ -98,3 +110,7 @@ uv sync --locked
 uv run --locked python -m unittest discover -s tests -v
 uv run --locked python main.py
 ```
+
+### MongoDB integration tests
+
+Set `TIKIT_TEST_MONGODB_URI` to a disposable MongoDB 8 instance before running the test suite. The tests create randomly named databases and drop them on completion. Without this variable, the MongoDB tests are skipped.

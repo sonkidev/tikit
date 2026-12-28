@@ -4,6 +4,8 @@ services:
     restart: unless-stopped
     environment:
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
+      MAX_OPEN_TICKETS: ${MAX_OPEN_TICKETS:-0}
+      HISTORY_RETENTION_DAYS: ${HISTORY_RETENTION_DAYS:-0}
       MONGODB_HOST: mongodb
       MONGODB_PORT: "27017"
       MONGODB_USERNAME: ${MONGODB_USERNAME:-tikit}

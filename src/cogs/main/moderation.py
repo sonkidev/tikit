@@ -12,7 +12,7 @@ _locks: WeakValueDictionary[PydanticObjectId, asyncio.Lock] = WeakValueDictionar
 
 
 def review_lock(ticket_id: PydanticObjectId) -> asyncio.Lock:
-    """Serialize invitations and moderator permission changes for one ticket."""
+    """Serialize review, invitations and closure for one ticket."""
     return _locks.setdefault(ticket_id, asyncio.Lock())
 
 

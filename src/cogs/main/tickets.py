@@ -6,9 +6,12 @@ import discord
 from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
+from src.config.secrets import MAX_OPEN_TICKETS
+from src.database.limits import TicketLimitReached
 from src.database.models import ServerConfig, Ticket
 from src.database.ticket_ids import NoTicketNumbersAvailable
 
+from .privacy import moderator_target
 from .views import (
     ModeratorNotification,
     ServerNotConfigured,
@@ -35,9 +38,9 @@ async def _ticket_channels(
 
     category = guild.get_channel(config.tickets_category_id)
     moderator_channel = guild.get_channel(config.moderator_channel_id)
-    if not isinstance(category, discord.CategoryChannel) or not isinstance(
-        moderator_channel, discord.TextChannel
-    ):
+    if not isinstance(category, discord.CategoryChannel):
+        return None
+    if not isinstance(moderator_channel, discord.TextChannel):
         return None
 
     return category, moderator_channel
@@ -51,6 +54,8 @@ async def _open_ticket(
     if channels is None:
         return ServerNotConfigured()
     category, moderator_channel = channels
+    if await moderator_target(guild, moderator_channel.id) is None:
+        return ServerNotConfigured()
     access = discord.PermissionOverwrite(
         view_channel=True, send_messages=True, read_message_history=True
     )
@@ -63,7 +68,11 @@ async def _open_ticket(
     # Undo partial creation if Discord or MongoDB rejects a later step.
     async with AsyncExitStack() as rollback:
         ticket = await Ticket.create_ticket(
-            guild_id=guild.id, author_id=author.id, title=title, description=description
+            guild_id=guild.id,
+            author_id=author.id,
+            title=title,
+            description=description,
+            limit=MAX_OPEN_TICKETS,
         )
         rollback.push_async_callback(ticket.delete)
         channel = await guild.create_text_channel(
@@ -82,7 +91,10 @@ async def _open_ticket(
             {"guild_id": guild.id},
             {"$pull": {"tickets": str(ticket.id)}},
         )
-        await moderator_channel.send(
+        target = await moderator_target(guild, moderator_channel.id)
+        if target is None:
+            return ServerNotConfigured()
+        await target.send(
             view=ModeratorNotification(ticket, info.id),
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -106,6 +118,10 @@ async def create_ticket(
     else:
         try:
             view = await _open_ticket(guild, author, title, description)
+        except TicketLimitReached:
+            view = TicketNotice(
+                "You reached the active ticket limit for this server. Close a ticket first."
+            )
         except NoTicketNumbersAvailable:
             view = TicketNotice(
                 "All ticket numbers are in use. Please try again later."

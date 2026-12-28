@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import discord
 
 from src.cogs.main.closing import close_ticket
-from src.database.models import ServerConfig, Ticket
+from src.database.models import Ticket
 
 
 class ClosingTests(unittest.IsolatedAsyncioTestCase):
@@ -26,25 +26,33 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
             edit_original_response=AsyncMock(),
             followup=AsyncMock(),
         )
-        ticket = Item(
+        ticket = Ticket.model_construct(
             id="abc",
             short_id="1x23",
             guild_id=1,
             assigned_channel_id=2,
             author_id=4,
-            closed_by_id=5,
+            status="Closing",
+            moderator_id=5,
         )
+        self.ticket = ticket
+        collection = self.enterContext(patch.object(Ticket, "get_pymongo_collection"))
+        collection.return_value.find_one = AsyncMock(return_value={"_id": ticket.id})
         self.close = self.enterContext(
-            patch.object(Ticket, "close_ticket", return_value=ticket)
+            patch("src.cogs.main.closing.begin_close", return_value=ticket)
         )
-        self.enterContext(
-            patch.object(
-                ServerConfig,
-                "find_one",
-                new_callable=AsyncMock,
-                return_value=Item(moderator_channel_id=3),
-            )
+        self.finish = self.enterContext(
+            patch("src.cogs.main.delivery.finish_close", return_value=True)
         )
+        self.target = self.enterContext(
+            patch("src.cogs.main.delivery.moderator_target", return_value=self.mods)
+        )
+        self.reserve = self.enterContext(
+            patch("src.cogs.main.delivery.reserve_archive", return_value=True)
+        )
+        self.receipt = self.mods.send.return_value
+        self.receipt.id = self.receipt.edit.return_value.id = 123
+        self.receipt.edit.return_value.attachments = [Item(filename="ticket.html")]
         self.export = self.enterContext(
             patch(
                 "src.cogs.main.delivery.export_ticket",
@@ -67,25 +75,26 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         async def dm(**kwargs):
             await receive("dm", **kwargs)
 
-        async def archive(**kwargs):
-            await receive("moderators", **kwargs)
+        async def archive(attachments, **kwargs):
+            await receive("moderators", file=attachments[0], **kwargs)
+            return self.receipt.edit.return_value
 
         self.author.send.side_effect = dm
-        self.mods.send.side_effect = archive
+        self.receipt.edit.side_effect = archive
         self.channel.delete.side_effect = lambda **_: order.append("deleted")
         await close_ticket(self.interaction)
         self.guild.get_member.assert_called_once_with(4)
-        self.guild.get_channel.assert_called_once_with(3)
+        self.finish.assert_awaited_once_with(self.ticket, 5, 123)
         self.export.assert_awaited_once()
-        self.assertEqual(order, ["dm", "moderators", "deleted"])
+        self.assertEqual(order, ["moderators", "dm", "deleted"])
         self.channel.send.assert_not_called()
 
     async def test_closed_dms(self):
         self.author.send.side_effect = self.forbidden
         with self.assertLogs("src.cogs.main.delivery"):
             await close_ticket(self.interaction)
-        view = self.mods.send.await_args.kwargs["view"]
-        self.assertIn("Could not send", str(view.to_components()))
+        view = self.interaction.edit_original_response.await_args.kwargs["view"]
+        self.assertIn("unavailable", str(view.to_components()))
         self.channel.delete.assert_awaited_once()
 
     async def test_missing_member(self):
@@ -98,19 +107,21 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         self.mods.send.side_effect = self.forbidden
         with self.assertLogs("src.cogs.main.delivery"):
             await close_ticket(self.interaction)
-        self.author.send.assert_awaited_once()
+        self.author.send.assert_not_called()
+        self.finish.assert_awaited_once_with(self.ticket, 5, None)
         self.channel.delete.assert_not_called()
 
     async def test_invalid_target(self):
-        self.guild.get_channel.return_value = self.channel
+        self.target.return_value = self.channel
         await close_ticket(self.interaction)
         self.channel.send.assert_not_called()
         self.channel.delete.assert_not_called()
 
     async def test_export_failed(self):
         self.export.side_effect = ValueError("Too large")
-        with self.assertLogs("src.cogs.main.closing"):
+        with self.assertLogs("src.cogs.main.delivery"):
             await close_ticket(self.interaction)
+        self.finish.assert_awaited_once_with(self.ticket, 5, None)
         self.channel.delete.assert_not_called()
 
     async def test_deletion_denied(self):
@@ -126,4 +137,48 @@ class ClosingTests(unittest.IsolatedAsyncioTestCase):
         ):
             await close_ticket(self.interaction)
         self.export.assert_not_called()
+        self.channel.delete.assert_not_called()
+
+    async def test_public_target_keeps_ticket(self):
+        self.target.return_value = None
+        await close_ticket(self.interaction)
+        self.mods.send.assert_not_called()
+        self.author.send.assert_not_called()
+        self.channel.delete.assert_not_called()
+        self.finish.assert_awaited_once_with(self.ticket, 5, None)
+
+    async def test_delete_retry_skips_delivery(self):
+        self.close.return_value = None
+        self.ticket.status = "Closed"
+        self.ticket.archive_message_id = 123
+        with patch.object(
+            Ticket, "find_one", new_callable=AsyncMock, return_value=self.ticket
+        ):
+            await close_ticket(self.interaction)
+        self.channel.delete.assert_awaited_once()
+        self.export.assert_not_called()
+
+    async def test_retry_reuses_pending_message(self):
+        self.ticket.pending_archive_id = 123
+        self.ticket.pending_channel_id = self.mods.id
+        self.mods.fetch_message.return_value = self.receipt
+        await close_ticket(self.interaction)
+        self.mods.send.assert_not_called()
+        self.receipt.edit.assert_awaited_once()
+        self.finish.assert_awaited_once_with(self.ticket, 5, 123)
+
+    async def test_privacy_changed_before_upload(self):
+        self.target.side_effect = [self.mods, None]
+        await close_ticket(self.interaction)
+        self.reserve.assert_awaited_once()
+        self.receipt.edit.assert_not_called()
+        self.finish.assert_awaited_once_with(self.ticket, 5, None)
+        self.channel.delete.assert_not_called()
+
+    async def test_missing_attachment_rolls_back(self):
+        self.receipt.edit.return_value.attachments = []
+        with self.assertLogs("src.cogs.main.delivery"):
+            await close_ticket(self.interaction)
+        self.finish.assert_awaited_once_with(self.ticket, 5, None)
+        self.author.send.assert_not_called()
         self.channel.delete.assert_not_called()

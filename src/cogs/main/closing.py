@@ -4,78 +4,96 @@ import discord
 from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
+from src.database.closure import begin_close
 from src.database.models import Ticket
 
 from .delivery import deliver_transcript
 from .history import history_lock
+from .moderation import review_lock
 from .views import TicketNotice
 
 logger = logging.getLogger(__name__)
+OUTSIDE = "Use this command in a ticket channel."
+
+
+async def request_close(channel: discord.TextChannel, actor_id: int) -> Ticket | str:
+    scope = {"guild_id": channel.guild.id, "assigned_channel_id": channel.id}
+    identity = await Ticket.get_pymongo_collection().find_one(scope, {"_id": 1})
+    if identity is None:
+        return OUTSIDE
+    ticket_id = identity["_id"]
+    # Same lock order as /add and /remove. Once reserved, Closing rejects
+    # permission changes without holding either lock during network uploads.
+    async with history_lock(channel.id), review_lock(ticket_id):
+        ticket = await begin_close(ticket_id, channel.guild.id, channel.id, actor_id)
+        if ticket is not None:
+            return ticket
+        existing = await Ticket.find_one({**scope, "_id": ticket_id})
+        if existing is None:
+            return OUTSIDE
+        if actor_id not in (existing.author_id, existing.moderator_id):
+            return "Only the ticket author or the assigned moderator can close this ticket."
+        if existing.status == "Closed":
+            # Retry a failed Discord deletion only if we have an archive receipt.
+            if existing.archive_message_id:
+                return existing
+            return "This ticket is already closed."
+        return "Closure is underway. If interrupted, retry in five minutes."
 
 
 async def close_ticket(interaction: discord.Interaction) -> None:
     guild = interaction.guild
     channel = interaction.channel
-    outside = "Use this command in a ticket channel."
-    if guild is None or not isinstance(channel, discord.TextChannel):
+    if (
+        guild is None
+        or not isinstance(channel, discord.TextChannel)
+        or channel.guild.id != guild.id
+    ):
         await interaction.response.send_message(
-            view=TicketNotice(outside), ephemeral=True
+            view=TicketNotice(OUTSIDE), ephemeral=True
         )
         return
 
     await interaction.response.defer(ephemeral=True, thinking=True)
     try:
-        async with history_lock(channel.id):
-            closed = await Ticket.close_ticket(
-                guild.id, channel.id, interaction.user.id
+        actor_id = interaction.user.id
+        ticket = await request_close(channel, actor_id)
+        if isinstance(ticket, str):
+            await interaction.edit_original_response(view=TicketNotice(ticket))
+            return
+        message = f"Ticket #{ticket.short_id} closed."
+        if ticket.status != "Closed":
+            delivered, dm_sent = await deliver_transcript(
+                ticket, channel, interaction.client, actor_id
             )
-        if closed is not None:
-            message = f"Ticket #{closed.short_id} closed."
-        else:
-            ticket = await Ticket.find_one(
-                {"guild_id": guild.id, "assigned_channel_id": channel.id}
-            )
-            if ticket is None:
-                message = outside
-            elif ticket.status == "Closed":
-                message = "This ticket is already closed."
-            else:
-                message = "Only the ticket author or the assigned moderator can close this ticket."
+            if not delivered:
+                await interaction.edit_original_response(
+                    view=TicketNotice(
+                        "Could not confirm the archive. The channel was kept. "
+                        "Check the private moderator channel and retry /close ticket."
+                    )
+                )
+                return
+            if not dm_sent:
+                message += (
+                    " Archived for moderators, but the author's DMs were unavailable."
+                )
     except (PyMongoError, ValidationError):
-        logger.exception("Could not close ticket in channel %s", channel.id)
-        message = "Could not confirm ticket closure. Please try again later."
-        closed = None
-
-    if closed is None:
-        await interaction.edit_original_response(view=TicketNotice(message))
-        return
-
-    try:
-        delivered, dm_sent = await deliver_transcript(
-            closed, channel, interaction.client
-        )
-    except Exception:
-        logger.exception("Could not export ticket %s", closed.id)
-        delivered = dm_sent = False
-
-    if not delivered:
+        logger.exception("Could not confirm closure in channel %s", channel.id)
         await interaction.edit_original_response(
             view=TicketNotice(
-                f"{message} The moderator archive could not be delivered. "
-                "This channel has been kept. Please contact a server admin."
+                "Could not confirm closure. Retry /close ticket in five minutes."
             )
         )
         return
 
-    if not dm_sent:
-        message += " The transcript was saved for moderators, but the author's DMs were unavailable."
     try:
         await interaction.edit_original_response(view=TicketNotice(message))
     except discord.HTTPException:
-        logger.warning("Could not acknowledge closure of %s", closed.id, exc_info=True)
+        logger.warning("Could not acknowledge closure of %s", ticket.id, exc_info=True)
     try:
         await channel.delete(
-            reason=f"Tikit: ticket #{closed.short_id} closed by {closed.closed_by_id}"
+            reason=f"Tikit: ticket #{ticket.short_id} closed by {ticket.closed_by_id or actor_id}"
         )
     except discord.NotFound:
         return
@@ -83,7 +101,7 @@ async def close_ticket(interaction: discord.Interaction) -> None:
         logger.exception("Could not delete closed ticket channel %s", channel.id)
         await interaction.followup.send(
             view=TicketNotice(
-                "Ticket archived. Please ask an admin to delete this channel."
+                "Ticket archived. Check permissions and retry /close ticket to delete this channel."
             ),
             ephemeral=True,
         )

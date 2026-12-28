@@ -11,6 +11,12 @@ from src.database.models import ServerConfig, Ticket
 
 class ReviewTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.enterContext(
+            patch(
+                "src.cogs.main.views.moderation.moderator_target",
+                new_callable=AsyncMock,
+            )
+        )
         self.oid = PydanticObjectId()
         self.channel = Mock(spec=discord.TextChannel, id=10)
         self.pin = self.channel.get_partial_message.return_value = AsyncMock()

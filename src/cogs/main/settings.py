@@ -9,6 +9,7 @@ from pymongo.errors import PyMongoError
 from src.database.models import ServerConfig
 
 from .constants import ALLOWED_MODERATORS_COUNT
+from .privacy import private_channel
 from .views import SetupView, TicketNotice
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,15 @@ async def save_settings(interaction: discord.Interaction, form: SetupView) -> No
     if guild.owner_id != interaction.user.id:
         await interaction.followup.send(
             view=TicketNotice("Only the server owner can configure Tikit."),
+            ephemeral=True,
+        )
+        return
+    if await private_channel(guild, channel.id, ids) is None:
+        await interaction.followup.send(
+            view=TicketNotice(
+                "Choose a private channel visible only to Tikit, administrators and all selected moderators. "
+                "Tikit must be able to read history, send messages and attach files."
+            ),
             ephemeral=True,
         )
         return
