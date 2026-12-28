@@ -99,7 +99,12 @@ def render(
             rows.append(action_row(entry, people))
     title = escape(ticket.title or "Support ticket")
     description = text(ticket.description or "", people)
-    closed = date(ticket.closed_at) if ticket.closed_at else "Unavailable"
+    status = "Reviewing" if ticket.moderator_id else "Open"
+    closer = closed = ""
+    if ticket.closed_at:
+        status = f'{icon("lock-keyhole")} Closed'
+        closer = f"<div>Closed by{by(ticket.closed_by_id)}</div>"
+        closed = f" &nbsp; · &nbsp; Closed {date(ticket.closed_at)}"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -108,11 +113,11 @@ def render(
 <title>Ticket #{ticket.short_id} · {title}</title>
 <style>/*{LICENSE}*/{stylesheet()}{person_styles(people)}</style></head><body>
 <header><nav><strong>#</strong> ticket-{ticket.short_id}<em>{escape(guild)}</em>
-<span class="status">{icon("lock-keyhole")} Closed</span></nav></header>
+<span class="status">{status}</span></nav></header>
 <main><h1>{title}</h1><p>{description}</p>
 <div class="meta"><div>Opened by{by(ticket.author_id)}</div>
-<div>Accepted by{by(ticket.moderator_id)}</div><div>Closed by{by(ticket.closed_by_id)}</div></div>
-<div class="dates">Opened {date(ticket.created_at)} &nbsp; · &nbsp; Closed {closed} &nbsp; · &nbsp; UTC</div>
+<div>Accepted by{by(ticket.moderator_id)}</div>{closer}</div>
+<div class="dates">Opened {date(ticket.created_at)}{closed} &nbsp; · &nbsp; UTC</div>
 {"".join(rows) or "<aside>No messages recorded.</aside>"}
 <footer>Tikit &nbsp; · &nbsp; {len(entries)} messages &nbsp; · &nbsp; All times UTC</footer>
 </main></body></html>""".encode()

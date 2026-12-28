@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .closing import close_ticket
+from .export import send_export, ticket_choices
 from .history import TicketHistory
 from .participants import update_participant
 from .remove import invited_members, remove_member
@@ -39,6 +40,15 @@ class Main(commands.Cog):
     @app_commands.autocomplete(member=invited_members)
     async def remove(self, interaction: discord.Interaction, member: str) -> None:
         await remove_member(interaction, member)
+
+    @app_commands.command(
+        name="export", description="Download a private HTML transcript"
+    )
+    @app_commands.guild_only()
+    @app_commands.describe(number="Ticket ID or title to search for")
+    @app_commands.autocomplete(number=ticket_choices)
+    async def export(self, interaction: discord.Interaction, number: str) -> None:
+        await send_export(interaction, number)
 
     @close.command(name="ticket", description="Close the ticket in this channel")
     async def close_current_ticket(self, interaction: discord.Interaction) -> None:

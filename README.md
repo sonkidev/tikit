@@ -71,6 +71,7 @@ Try `/create ticket` and check that the moderators’ channel receives an **Acce
 | `/create ticket` | Any member | Open the ticket form |
 | `/add member` | Assigned moderator | Invite someone to the current ticket |
 | `/remove member` | Assigned moderator | Revoke an invitation. Autocomplete lists only members added to this ticket. |
+| `/export number` | Author, assigned moderator, or server owner | Download a private transcript without closing the ticket. Search by ID or title and select a match. |
 | `/close ticket` | Author or assigned moderator | Archive and close the current ticket |
 
 Run `/add`, `/remove`, and `/close ticket` inside the ticket channel.
