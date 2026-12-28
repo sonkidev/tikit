@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from random import choice, randrange
 from typing import Literal, Self
 
 from beanie import Document, PydanticObjectId
@@ -8,6 +7,7 @@ from pydantic import BaseModel, Field, validate_call
 from pymongo import IndexModel
 from pymongo.errors import DuplicateKeyError
 
+from ..ticket_ids import ACTIVE_STATUSES, first_available_id, random_short_id
 from .constants import DiscordId
 
 
@@ -25,29 +25,20 @@ class Message(BaseModel):
 TicketStatus = Literal["Opened", "Reviewing", "Closed"]
 
 
-ACTIVE_STATUSES = ["Opened", "Reviewing"]
-
-
-class NoTicketNumbersAvailable(Exception):
-    pass
-
-
-def random_short_id() -> str:
-    return f"{randrange(10000):04d}"
-
-
 TITLE_LIMIT = 100
 DESCRIPTION_LIMIT = 1500
 
 
 class Ticket(Document):
+    guild_id: DiscordId
     title: str | None = Field(default=None, min_length=1, max_length=TITLE_LIMIT)
     description: str | None = Field(
         default=None, min_length=1, max_length=DESCRIPTION_LIMIT
     )
-    short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9]{4}$")
+    short_id: str = Field(default_factory=random_short_id, pattern=r"^[0-9a-z]{4}$")
     author_id: DiscordId
     moderator_id: DiscordId | None = None
+    closed_by_id: DiscordId | None = None
     status: TicketStatus = "Opened"
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     message_history: list[Message] = Field(default_factory=list)
@@ -57,8 +48,9 @@ class Ticket(Document):
         validate_on_save = True
         indexes = [
             "author_id",
+            "assigned_channel_id",
             IndexModel(
-                [("short_id", 1)],
+                [("guild_id", 1), ("short_id", 1)],
                 unique=True,
                 partialFilterExpression={
                     "status": {"$in": ACTIVE_STATUSES},
@@ -69,28 +61,30 @@ class Ticket(Document):
 
     @classmethod
     async def create_ticket(
-        cls, author_id: DiscordId, title: str, description: str
+        cls, guild_id: DiscordId, author_id: DiscordId, title: str, description: str
     ) -> Self:
         ticket = cls(
-            author_id=author_id, title=title.strip(), description=description.strip()
+            guild_id=guild_id,
+            author_id=author_id,
+            title=title.strip(),
+            description=description.strip(),
         )
+        collisions = 0
         while True:
             try:
                 return await ticket.insert()
             except DuplicateKeyError as error:
-                if (error.details or {}).get("keyPattern") != {"short_id": 1}:
+                if (error.details or {}).get("keyPattern") != {
+                    "guild_id": 1,
+                    "short_id": 1,
+                }:
                     raise
-
-            # After a collision, choose a free number. The index resolves races.
-            used = set(
-                await cls.get_pymongo_collection().distinct(
-                    "short_id", {"status": {"$in": ACTIVE_STATUSES}}
-                )
+            collisions += 1
+            ticket.short_id = (
+                random_short_id()
+                if collisions < 4
+                else await first_available_id(cls.get_pymongo_collection(), guild_id)
             )
-            available = [f"{i:04d}" for i in range(10000) if f"{i:04d}" not in used]
-            if not available:
-                raise NoTicketNumbersAvailable
-            ticket.short_id = choice(available)
 
     @validate_call
     async def set_channel(self, channel_id: DiscordId) -> Self:
@@ -103,11 +97,16 @@ class Ticket(Document):
     @classmethod
     @validate_call
     async def start_review(
-        cls, ticket_id: PydanticObjectId, moderator_id: DiscordId
+        cls, guild_id: DiscordId, ticket_id: PydanticObjectId, moderator_id: DiscordId
     ) -> Self | None:
         """Return the claimed ticket, or None if unavailable."""
         return await cls.find_one(
-            {"_id": ticket_id, "status": "Opened", "moderator_id": None}
+            {
+                "_id": ticket_id,
+                "guild_id": guild_id,
+                "status": "Opened",
+                "moderator_id": None,
+            }
         ).update(
             {"$set": {"status": "Reviewing", "moderator_id": moderator_id}},
             response_type=UpdateResponse.NEW_DOCUMENT,
@@ -116,13 +115,21 @@ class Ticket(Document):
     @classmethod
     @validate_call
     async def close_ticket(
-        cls, ticket_id: PydanticObjectId, moderator_id: DiscordId
+        cls, guild_id: DiscordId, channel_id: DiscordId, actor_id: DiscordId
     ) -> Self | None:
-        """Close an active review, retaining the assigned moderator."""
+        """Only the author or assigned reviewer can close an active ticket."""
         return await cls.find_one(
-            {"_id": ticket_id, "status": "Reviewing", "moderator_id": moderator_id}
+            {
+                "guild_id": guild_id,
+                "assigned_channel_id": channel_id,
+                "status": {"$in": ACTIVE_STATUSES},
+                "$or": [
+                    {"author_id": actor_id},
+                    {"status": "Reviewing", "moderator_id": actor_id},
+                ],
+            }
         ).update(
-            {"$set": {"status": "Closed"}},
+            {"$set": {"status": "Closed", "closed_by_id": actor_id}},
             response_type=UpdateResponse.NEW_DOCUMENT,
         )
 

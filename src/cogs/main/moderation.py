@@ -27,7 +27,7 @@ async def accept_ticket(
     ):
         return "This notification is no longer active."
 
-    ticket = await Ticket.start_review(ticket_id, member.id)
+    ticket = await Ticket.start_review(guild.id, ticket_id, member.id)
     if ticket is None:
         return "This ticket has already been accepted or closed."
 

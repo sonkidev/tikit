@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
 from src.database.models import ServerConfig, Ticket
-from src.database.models.ticket import NoTicketNumbersAvailable
+from src.database.ticket_ids import NoTicketNumbersAvailable
 
 from .views import (
     ModeratorNotification,
@@ -63,7 +63,7 @@ async def _open_ticket(
     # Undo partial creation if Discord or MongoDB rejects a later step.
     async with AsyncExitStack() as rollback:
         ticket = await Ticket.create_ticket(
-            author_id=author.id, title=title, description=description
+            guild_id=guild.id, author_id=author.id, title=title, description=description
         )
         rollback.push_async_callback(ticket.delete)
         channel = await guild.create_text_channel(

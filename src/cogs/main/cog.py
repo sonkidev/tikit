@@ -2,6 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from .closing import close_ticket
 from .settings import show_setup
 from .tickets import show_ticket_form
 from .views import AcceptTicket
@@ -11,6 +12,14 @@ class Main(commands.Cog):
     create = app_commands.Group(
         name="create", description="Create a support request", guild_only=True
     )
+
+    close = app_commands.Group(
+        name="close", description="Close a support request", guild_only=True
+    )
+
+    @close.command(name="ticket", description="Close the ticket in this channel")
+    async def close_current_ticket(self, interaction: discord.Interaction) -> None:
+        await close_ticket(interaction)
 
     @app_commands.command(name="setup", description="Configure Tikit for this server")
     @app_commands.guild_only()
