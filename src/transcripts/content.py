@@ -2,6 +2,7 @@ import re
 from html import escape
 from urllib.parse import urlsplit
 
+from .media import items, preview
 from .people import Person
 
 
@@ -34,10 +35,11 @@ def attachment(item: dict) -> str:
     return f'<div class="file">↧ &nbsp;{name}</div>'
 
 
-def body(data: dict, people: dict[int, Person]) -> str:
+def body(data: dict, people: dict[int, Person], media: dict[str, str]) -> str:
     blocks = []
     if data.get("content"):
         blocks.append(f"<p>{text(data['content'], people)}</p>")
+    blocks.extend(html for item in items(data) if (html := preview(item, media)))
     for item in data.get("attachments", []):
         blocks.append(attachment(item))
     for embed in data.get("embeds", []):

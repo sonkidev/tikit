@@ -6,6 +6,7 @@ import discord
 
 from src.database.models import Ticket
 
+from .media import inline_media
 from .messages import conversation
 from .people import participants
 from .render import render
@@ -30,5 +31,10 @@ async def export_ticket(ticket: Ticket, guild: discord.Guild) -> discord.File:
     entries = conversation(await history.to_list())
     people = await participants(guild, ticket, entries)
     html = await asyncio.to_thread(render, ticket, guild.name, entries, people)
+    media = await inline_media(entries, guild.filesize_limit - len(html))
+    if media:
+        html = await asyncio.to_thread(
+            render, ticket, guild.name, entries, people, media
+        )
     filename = f"ticket-{ticket.short_id}-{ticket.assigned_channel_id}.html"
     return await asyncio.to_thread(pack, html, filename, guild.filesize_limit)

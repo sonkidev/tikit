@@ -34,3 +34,7 @@ aside{border-left:4px solid #80848e}
 code{background:#232428;font-size:13px;padding:2px 4px;border-radius:4px}
 footer{text-align:center;border-top:1px solid #454850;padding:20px;margin-top:28px}
 @media(max-width:560px){nav,main{padding:0 16px}em{display:none}.meta{gap:12px 22px}article{padding-left:58px}.avatar{width:36px;height:36px;line-height:36px}.deleted{display:block;margin:0}}
+.media{margin:6px 0;max-width:540px}
+.media img,.media video,.media audio{display:block;max-width:100%;max-height:400px;border-radius:9px;margin:4px 0;background:#232428}
+.media audio{width:360px}
+.media summary{padding:8px 12px;background:#232428;border-radius:6px;width:fit-content}

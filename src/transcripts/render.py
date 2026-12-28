@@ -7,6 +7,7 @@ from pathlib import Path
 from src.database.models import Ticket
 
 from .content import body, text
+from .media import CDN
 from .messages import Entry
 from .people import Person
 
@@ -38,7 +39,12 @@ def person_styles(people: dict[int, Person]) -> str:
     return "".join(rules)
 
 
-def message(entry: Entry, entries: dict[int, Entry], people: dict[int, Person]) -> str:
+def message(
+    entry: Entry,
+    entries: dict[int, Entry],
+    people: dict[int, Person],
+    media: dict[str, str],
+) -> str:
     person = people.get(entry.author, Person("Unknown user"))
     name = escape(person.name)
     reply = ""
@@ -51,7 +57,7 @@ def message(entry: Entry, entries: dict[int, Entry], people: dict[int, Person]) 
     history = ""
     if entry.versions:
         previous = "".join(
-            f"<section><small>Before {date(at)}</small>{body(version, people)}</section>"
+            f"<section><small>Before {date(at)}</small>{body(version, people, media)}</section>"
             for at, version in entry.versions
         )
         history = f"<details><summary>Edit history ({len(entry.versions)})</summary>{previous}</details>"
@@ -63,31 +69,37 @@ def message(entry: Entry, entries: dict[int, Entry], people: dict[int, Person]) 
     return f"""<article id="m{entry.id}" class="u{entry.author}">
     {reply}<div class="avatar">{escape(person.name[:1].upper())}</div>
     <b title="{entry.author or ""}">{name}</b>{tag}<time>{entry.created:%H:%M}</time>{deleted}
-    {body(entry.data, people)}{history}</article>"""
+    {body(entry.data, people, media)}{history}</article>"""
 
 
 def render(
-    ticket: Ticket, guild: str, entries: dict[int, Entry], people: dict[int, Person]
+    ticket: Ticket,
+    guild: str,
+    entries: dict[int, Entry],
+    people: dict[int, Person],
+    media: dict[str, str] | None = None,
 ) -> bytes:
     def by(uid):
         if not uid:
             return "Unassigned"
         return f'<span title="{uid}">{escape(people[uid].name)}</span>'
 
+    hosts = " ".join("https://" + host for host in sorted(CDN))
     rows = []
     day = None
     for entry in entries.values():
         if day != entry.created.date():
             day = entry.created.date()
             rows.append(f'<div class="day">{day:%B %d, %Y}</div>')
-        rows.append(message(entry, entries, people))
+        rows.append(message(entry, entries, people, media or {}))
     title = escape(ticket.title or "Support ticket")
     description = text(ticket.description or "", people)
     closed = date(ticket.closed_at) if ticket.closed_at else "Unavailable"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: {hosts}; media-src data: {hosts}; base-uri 'none'">
 <title>Ticket #{ticket.short_id} · {title}</title>
 <style>{stylesheet()}{person_styles(people)}</style></head><body>
 <header><nav><strong>#</strong> ticket-{ticket.short_id}<em>{escape(guild)}</em>
