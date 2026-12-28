@@ -37,6 +37,9 @@ class ClosingFixture(unittest.IsolatedAsyncioTestCase):
         self.ticket = ticket
         collection = self.enterContext(patch.object(Ticket, "get_pymongo_collection"))
         collection.return_value.find_one = AsyncMock(return_value={"_id": ticket.id})
+        self.notifications = self.enterContext(
+            patch("src.cogs.main.closing.remove_notifications")
+        )
         self.deleted = self.enterContext(
             patch("src.cogs.main.closing.confirm_deletion")
         )

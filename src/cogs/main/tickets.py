@@ -11,6 +11,8 @@ from src.database.limits import TicketLimitReached
 from src.database.models import ServerConfig, Ticket
 from src.database.ticket_ids import NoTicketNumbersAvailable
 
+from .moderation import review_lock
+from .notifications import remember_notification
 from .privacy import moderator_target
 from .views import (
     ModeratorNotification,
@@ -66,7 +68,8 @@ async def _open_ticket(
     }
 
     # Undo partial creation if Discord or MongoDB rejects a later step.
-    async with AsyncExitStack() as rollback:
+    # Release the review lock only after rollback has finished.
+    async with AsyncExitStack() as gates, AsyncExitStack() as rollback:
         ticket = await Ticket.create_ticket(
             guild_id=guild.id,
             author_id=author.id,
@@ -75,6 +78,7 @@ async def _open_ticket(
             limit=MAX_OPEN_TICKETS,
         )
         rollback.push_async_callback(ticket.delete)
+        await gates.enter_async_context(review_lock(ticket.id))
         channel = await guild.create_text_channel(
             f"ticket-{ticket.short_id}", category=category, overwrites=overwrites
         )
@@ -94,10 +98,15 @@ async def _open_ticket(
         target = await moderator_target(guild, moderator_channel.id)
         if target is None:
             return ServerNotConfigured()
-        await target.send(
+        notification = await target.send(
             view=ModeratorNotification(ticket, info.id),
             allowed_mentions=discord.AllowedMentions.none(),
         )
+        rollback.push_async_callback(notification.delete)
+        if not await remember_notification(
+            ticket.id, guild.id, target.id, notification.id, initial=True
+        ):
+            raise PyMongoError("Could not persist moderator notification")
         rollback.pop_all()
 
     return TicketCreated(channel.id)

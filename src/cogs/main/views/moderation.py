@@ -10,6 +10,7 @@ from src.database.models import Ticket
 
 from ..constants import ACCENT_SIDEBAR_COLOR
 from ..moderation import change_review, review_lock
+from ..notifications import remember_notification
 from ..privacy import moderator_target
 from .notices import TicketNotice
 from .tickets import TicketInfo
@@ -91,10 +92,19 @@ class ReviewButton(
                     )
                     if target is None:
                         continue
-                    await target.send(
+                    replacement = await target.send(
                         view=notification,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
+                    try:
+                        if not await remember_notification(
+                            ticket.id, channel.guild.id, target.id, replacement.id
+                        ):
+                            await replacement.delete()
+                    except PyMongoError:
+                        # No untracked duplicate should survive a failed write.
+                        await replacement.delete()
+                        raise
         if self.release:
             return f"Ticket #{ticket.short_id} is available for review again."
         return f"You accepted ticket #{ticket.short_id}. Open {channel.mention}."

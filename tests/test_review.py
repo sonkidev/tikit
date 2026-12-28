@@ -91,6 +91,23 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
             self.button(self.click.message.edit.await_args.kwargs["view"]).release
         )
 
+    async def test_replacement_notice_is_tracked(self):
+        self.channel.guild = self.click.guild
+        replacement_channel = Mock(spec=discord.TextChannel, id=20)
+        replacement = replacement_channel.send.return_value
+        replacement.id = 21
+        self.click.message.edit.side_effect = discord.HTTPException(
+            Mock(status=500, reason="Error"), "failed"
+        )
+        with (
+            patch("src.cogs.main.views.moderation.moderator_target", new_callable=AsyncMock, return_value=replacement_channel),
+            patch("src.cogs.main.views.moderation.remember_notification", new_callable=AsyncMock, return_value=True) as remember,
+            self.assertLogs("src.cogs.main.views.moderation"),
+        ):
+            await self.button(ModeratorNotification(self.open, 30)).callback(self.click)
+        remember.assert_awaited_once_with(self.oid, 1, 20, 21)
+        replacement.delete.assert_not_awaited()
+
     async def test_other_reviewer_denied(self):
         self.member.id = 3
         self.find.return_value = None

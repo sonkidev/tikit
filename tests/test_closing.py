@@ -34,6 +34,7 @@ class ClosingTests(ClosingFixture):
         self.export.assert_awaited_once()
         self.deleted.assert_awaited_once_with(self.channel)
         self.freeze.assert_awaited_once_with(self.ticket, self.channel)
+        self.notifications.assert_awaited_once_with(self.ticket, self.guild)
         self.restore.assert_not_awaited()
         self.assertEqual(order, ["moderators", "dm", "deleted"])
         self.channel.send.assert_not_called()
@@ -59,6 +60,7 @@ class ClosingTests(ClosingFixture):
         self.author.send.assert_not_called()
         self.restore.assert_awaited_once_with(self.ticket, self.channel)
         self.finish.assert_awaited_once_with(self.ticket, 5, None)
+        self.notifications.assert_not_awaited()
         self.channel.delete.assert_not_called()
 
     async def test_invalid_target(self):

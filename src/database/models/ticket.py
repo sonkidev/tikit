@@ -3,7 +3,7 @@ from typing import Literal, Self
 
 from beanie import Document, PydanticObjectId
 from beanie.odm.queries.update import UpdateResponse
-from pydantic import Field, validate_call
+from pydantic import BaseModel, Field, validate_call
 from pymongo.errors import DuplicateKeyError
 
 from ..limits import SLOT_INDEX, SLOT_KEY, available_slot
@@ -19,6 +19,11 @@ from .message_event import MessageEvent
 
 
 TicketStatus = Literal["Opened", "Reviewing", "Closing", "Closed"]
+
+
+class NotificationRef(BaseModel):
+    channel_id: DiscordId
+    message_id: DiscordId
 
 
 TITLE_LIMIT = 100
@@ -38,6 +43,8 @@ class Ticket(Document):
     send_backup: dict[str, dict[str, bool | None]] = Field(default_factory=dict)
     closing_since: datetime | None = None
     close_token: PydanticObjectId | None = None
+    moderation_notifications: list[NotificationRef] = Field(default_factory=list)
+    notifications_tracked: bool = False
     pending_archive_id: DiscordId | None = None
     pending_channel_id: DiscordId | None = None
     archive_message_id: DiscordId | None = None

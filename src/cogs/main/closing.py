@@ -10,6 +10,7 @@ from src.database.models import Ticket
 from .delivery import deliver_transcript, send_author_copy
 from .history import history_lock
 from .moderation import review_lock
+from .notifications import remove_notifications
 from .retention import confirm_deletion
 from .views import TicketNotice
 
@@ -80,6 +81,7 @@ async def close_ticket(interaction: discord.Interaction) -> None:
                     )
                 )
                 return
+        await remove_notifications(ticket, guild)
         if not dm_sent:
             message += " Author DM unavailable. The author can use /export."
     except (PyMongoError, ValidationError):
