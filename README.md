@@ -116,3 +116,9 @@ uv run --locked python main.py
 ### MongoDB integration tests
 
 Set `TIKIT_TEST_MONGODB_URI` to a disposable MongoDB 8 instance before running the test suite. The tests create randomly named databases and drop them on completion. Without this variable, the MongoDB tests are skipped.
+
+## License
+
+Tikit is source-available under the [MIT License with Commons Clause 1.0](LICENSE). You may use, modify, and redistribute the software subject to the combined license terms. Selling the software as defined by the Commons Clause, including paid offerings substantially derived from its functionality, requires separate permission from the licensor. For licensing inquiries, contact [Sonki](https://sonki.dev).
+
+See [LICENSE](LICENSE) for the complete terms. Third-party dependencies remain subject to their respective licenses.
